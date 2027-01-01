@@ -26,7 +26,9 @@ type DrawContext struct {
 	gradients    []DrawCanvasGradientEntry
 	gradientPool []DrawCanvasGradientEntry
 	texts        []DrawCanvasTextEntry
+	richTexts    []DrawCanvasRichTextEntry
 	images       []DrawCanvasImageEntry
+	orderSeq     int
 	arcBuf       []float32
 	bezierBuf    []float32
 	roundRectBuf []float32

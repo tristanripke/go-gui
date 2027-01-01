@@ -10,6 +10,12 @@ and this project adheres to
 
 ### Added
 
+- **Pre-shaped rich text on `DrawCanvas`.** `Window.LayoutRichText` shapes a
+  `glyph.RichText` through the active backend text measurer (returning
+  `ErrRichTextUnsupported` when no rich-text measurer is attached, or the
+  underlying shaping error), and `DrawContext.RichText` paints the resulting
+  `*glyph.Layout` in painter's order alongside canvas geometry batches and
+  lowered radial gradients while honoring shape opacity and disabled dimming.
 - **An app can read the reduced-motion setting (#1724).**
   `Window.PrefersReducedMotion` reports whether the system asks for reduced
   motion, so an app can skip or shorten its own animations. It is false with no

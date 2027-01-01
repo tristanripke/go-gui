@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"errors"
 	"math"
 	"slices"
 	"strings"
@@ -480,6 +481,32 @@ func (h *shapingHash) str(s string) {
 func textPaintEqual(a, b TextStyle) bool {
 	return a.Color == b.Color && a.BgColor == b.BgColor &&
 		a.StrokeColor == b.StrokeColor
+}
+
+// ErrRichTextUnsupported is returned by Window.LayoutRichText when the window
+// is nil or its active text measurer does not support rich-text shaping.
+// exportaudit:keep — sentinel error returned by Window.LayoutRichText
+var ErrRichTextUnsupported = errors.New("gui: window has no rich-text measurer")
+
+// LayoutRichText shapes rt using the window's active go-glyph text
+// measurer. Returns ErrRichTextUnsupported when w is nil or has no
+// rich-text-capable measurer, or the underlying shaping error.
+// exportaudit:keep — documented app API for shaping rich text layouts
+func (w *Window) LayoutRichText(rt glyph.RichText, cfg glyph.TextConfig) (*glyph.Layout, error) {
+	if w == nil || w.textMeasurer == nil {
+		return nil, ErrRichTextUnsupported
+	}
+	tm, ok := w.textMeasurer.(interface {
+		LayoutRichText(glyph.RichText, glyph.TextConfig) (glyph.Layout, error)
+	})
+	if !ok {
+		return nil, ErrRichTextUnsupported
+	}
+	layout, err := tm.LayoutRichText(rt, cfg)
+	if err != nil {
+		return nil, err
+	}
+	return &layout, nil
 }
 
 // recolorLayoutItems returns a copy of items painted in style's

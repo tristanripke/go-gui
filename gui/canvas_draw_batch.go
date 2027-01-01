@@ -174,6 +174,8 @@ func (dc *DrawContext) takeGradient() *DrawCanvasGradientEntry {
 	if i := len(dc.gradients); i < len(dc.gradientPool) {
 		ne.Def.Stops = dc.gradientPool[i].Def.Stops[:0]
 	}
+	dc.orderSeq++
+	ne.order = dc.orderSeq
 	dc.gradients = append(dc.gradients, ne)
 	return &dc.gradients[len(dc.gradients)-1]
 }
@@ -248,9 +250,12 @@ func (dc *DrawContext) resetFor(w, h, scale float32, tm TextMeasurer,
 	// otherwise pin all ten thousand strings forever. The capacity is
 	// kept either way, which is the whole point of reusing the array.
 	clear(prev.Texts)
+	clear(prev.RichTexts)
 	clear(prev.Images)
 	dc.texts = prev.Texts[:0]
+	dc.richTexts = prev.RichTexts[:0]
 	dc.images = prev.Images[:0]
+	dc.orderSeq = 0
 
 	dc.lastColor = Color{}
 	dc.batchIsGradient = false

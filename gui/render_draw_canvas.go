@@ -3,6 +3,8 @@ package gui
 import (
 	"log"
 	"math"
+
+	"github.com/go-gui-org/go-glyph"
 )
 
 // callOnDrawSafe invokes the app's OnDraw callback, isolating a
@@ -134,6 +136,7 @@ func renderDrawCanvas(shape *Shape, clip drawClip, w *Window) {
 			cached.Gradients = dc.gradients
 			cached.gradSpare = dc.gradientPool
 			cached.Texts = dc.texts
+			cached.RichTexts = dc.richTexts
 			cached.Images = dc.images
 		}
 		if key != "" {
@@ -142,7 +145,8 @@ func renderDrawCanvas(shape *Shape, clip drawClip, w *Window) {
 	}
 
 	if len(cached.Batches) == 0 && len(cached.Texts) == 0 &&
-		len(cached.Images) == 0 && len(cached.Gradients) == 0 {
+		len(cached.RichTexts) == 0 && len(cached.Images) == 0 &&
+		len(cached.Gradients) == 0 {
 		return
 	}
 
@@ -270,19 +274,15 @@ func renderDrawCanvas(shape *Shape, clip drawClip, w *Window) {
 	}
 }
 
-// emitDrawCanvasGeometry emits the triangle batches and the lowered
-// radial fills in the order the OnDraw callback produced them, walking
-// the two lists together by each gradient's batch counter.
+// emitDrawCanvasGeometry emits triangle batches, lowered radial fills,
+// and pre-shaped rich text layouts in the painter's order the OnDraw
+// callback produced them.
 func emitDrawCanvasGeometry(cached *drawCanvasCache,
 	ox, oy float32, shape *Shape, w *Window) {
 	gi := 0
+	ri := 0
 	for bi := range cached.Batches {
-		for gi < len(cached.Gradients) &&
-			cached.Gradients[gi].afterBatch <= bi {
-			emitDrawCanvasGradient(&cached.Gradients[gi], ox, oy,
-				shape, w)
-			gi++
-		}
+		emitCanvasOverlays(&gi, &ri, cached, bi, ox, oy, shape, w)
 		batch := &cached.Batches[bi]
 		// The canvas transform rides on the command, not on the
 		// vertices: every backend applies the 2x3 affine before the
@@ -309,10 +309,80 @@ func emitDrawCanvasGeometry(cached *drawCanvasCache,
 			XformYX:  batch.xf.yx,
 		}, w)
 	}
-	for ; gi < len(cached.Gradients); gi++ {
-		emitDrawCanvasGradient(&cached.Gradients[gi], ox, oy,
-			shape, w)
+	emitCanvasOverlays(&gi, &ri, cached, len(cached.Batches), ox, oy, shape, w)
+}
+
+// emitCanvasOverlays drains gradients and rich text layouts recorded at
+// or before batch bi in strict recording order.
+func emitCanvasOverlays(gi, ri *int, cached *drawCanvasCache, bi int,
+	ox, oy float32, shape *Shape, w *Window) {
+	for {
+		hasGrad := *gi < len(cached.Gradients) &&
+			cached.Gradients[*gi].afterBatch <= bi
+		hasRich := *ri < len(cached.RichTexts) &&
+			cached.RichTexts[*ri].afterBatch <= bi
+		if !hasGrad && !hasRich {
+			return
+		}
+		if hasGrad && (!hasRich ||
+			cached.Gradients[*gi].order <= cached.RichTexts[*ri].order) {
+			emitDrawCanvasGradient(&cached.Gradients[*gi], ox, oy, shape, w)
+			*gi++
+			continue
+		}
+		emitDrawCanvasRichText(&cached.RichTexts[*ri], ox, oy, shape, w)
+		*ri++
 	}
+}
+
+func emitDrawCanvasRichText(
+	e *DrawCanvasRichTextEntry, ox, oy float32, shape *Shape, w *Window,
+) {
+	if e.Layout == nil || !f32IsFinite(e.X) || !f32IsFinite(e.Y) || shape.Opacity <= 0 {
+		return
+	}
+	ly := dimGlyphLayout(e.Layout, shape.Opacity, shape.Disabled, w)
+	emitRenderer(RenderCmd{
+		Kind:      RenderRTF,
+		X:         ox + e.X,
+		Y:         oy + e.Y,
+		LayoutPtr: ly,
+	}, w)
+}
+
+func dimGlyphColor(c glyph.Color, opacity float32, disabled bool) glyph.Color {
+	return colorToGlyph(dimColor(RGBA(c.R, c.G, c.B, c.A), opacity, disabled))
+}
+
+// dimGlyphLayout applies shape opacity and disabled dimming to src without
+// mutating the caller-owned layout. Returns src unchanged when neither applies.
+func dimGlyphLayout(
+	src *glyph.Layout, opacity float32, disabled bool, w *Window,
+) *glyph.Layout {
+	if opacity >= 1.0 && !disabled {
+		return src
+	}
+	out := *src
+	if len(src.Items) > 0 {
+		items := w.scratch.takeTextItems(len(src.Items))
+		copy(items, src.Items)
+		for i := range items {
+			if !items[i].UseOriginalColor {
+				items[i].Color = dimGlyphColor(items[i].Color, opacity, disabled)
+				items[i].Style.Color = items[i].Color
+			}
+			if items[i].HasBgColor {
+				items[i].BgColor = dimGlyphColor(items[i].BgColor, opacity, disabled)
+				items[i].Style.BgColor = items[i].BgColor
+			}
+			if items[i].HasStroke {
+				items[i].StrokeColor = dimGlyphColor(items[i].StrokeColor, opacity, disabled)
+				items[i].Style.StrokeColor = items[i].StrokeColor
+			}
+		}
+		out.Items = items
+	}
+	return &out
 }
 
 // emitDrawCanvasGradient emits one lowered radial fill. The quad is

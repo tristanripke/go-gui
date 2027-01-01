@@ -1,5 +1,7 @@
 package gui
 
+import "github.com/go-gui-org/go-glyph"
+
 // DrawCanvasCache holds retained tessellation output keyed by
 // widget id + version + scale. Cache hit skips OnDraw entirely.
 type drawCanvasCache struct {
@@ -18,6 +20,7 @@ type drawCanvasCache struct {
 	// never read. Zero means "none carried", read as len(Batches).
 	batchHigh int
 	Texts     []DrawCanvasTextEntry
+	RichTexts []DrawCanvasRichTextEntry
 	Images    []DrawCanvasImageEntry
 	// Gradients holds the radial fills that were lowered to a shader
 	// quad instead of a ring mesh, and gradSpare is their pool. The
@@ -62,6 +65,18 @@ type DrawCanvasGradientEntry struct {
 	Def        GradientDef
 	X, Y, W, H float32
 	afterBatch int
+	order      int
+}
+
+// DrawCanvasRichTextEntry stores a pre-shaped rich text layout emitted
+// in painter's order alongside canvas geometry batches and lowered
+// radial gradients.
+// exportaudit:keep — element type returned by DrawContext.RichTexts
+type DrawCanvasRichTextEntry struct {
+	Layout     *glyph.Layout
+	X, Y       float32
+	afterBatch int
+	order      int
 }
 
 // DrawCanvasTextEntry stores a deferred text drawing command.
