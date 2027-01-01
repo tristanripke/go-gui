@@ -294,6 +294,8 @@ type Window struct {
 	appearanceDark      *Theme
 	appearanceFollowing bool
 	appearanceHook      func(Appearance)
+	textScaleHook       func(float32)
+	highContrastHook    func(bool)
 	appearanceMu        sync.RWMutex
 
 	// Mutexes.

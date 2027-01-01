@@ -266,6 +266,7 @@ func (w *Window) SetNativePlatform(np NativePlatform) {
 	// found no platform. A following window also applies the now-known
 	// OS setting at once, like windowOpacity replays below 1.
 	w.refreshAppearanceSubscription()
+	w.refreshA11yPrefsSubscription()
 	w.appearanceMu.RLock()
 	following := w.appearanceFollowing
 	w.appearanceMu.RUnlock()

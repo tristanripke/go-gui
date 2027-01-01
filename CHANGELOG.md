@@ -10,6 +10,18 @@ and this project adheres to
 
 ### Added
 
+- **System text scaling and high-contrast detection (`Window.SystemTextScale`,
+  `Window.SystemHighContrast`).** Apps can query the OS user text-size scale
+  factor (without double-counting display DPI) and OS high-contrast mode, and
+  subscribe to live changes via `OnSystemTextScale` and `OnSystemHighContrast`.
+  Implemented on Windows (`TextScaleFactor`, `SPI_GETNONCLIENTMETRICS`,
+  `SPI_GETHIGHCONTRAST`, `WM_SETTINGCHANGE`/`WM_DPICHANGED`), macOS
+  (`accessibilityDisplayShouldIncreaseContrast` with live
+  `NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification` observer;
+  returns `1.0` for text scale since desktop AppKit has no global scale factor),
+  Linux (TTL-cached and live `gsettings monitor` GNOME preferences), and Web
+  (`getComputedStyle`, live `forced-colors`/`prefers-contrast` `matchMedia`
+  listener). `WindowCleanup` unregisters closed windows from callback maps.
 - **An app can read the reduced-motion setting (#1724).**
   `Window.PrefersReducedMotion` reports whether the system asks for reduced
   motion, so an app can skip or shorten its own animations. It is false with no

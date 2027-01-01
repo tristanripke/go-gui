@@ -477,6 +477,7 @@ func (w *Window) WindowCleanup() {
 			w.nativePlatform.A11yDestroy()
 			w.nativePlatform.SetSystemAppearanceCallback(nil)
 		}
+		w.clearA11yPrefsSubscription()
 		w.cleanupKeepAwake()
 		w.clearViewStateLocked()
 		w.renderGuardWarned = 0

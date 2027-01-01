@@ -392,6 +392,7 @@ func (b *Backend) handleMessage(msg, wparam, lparam uintptr) (uintptr, bool) {
 				uintptr(x), uintptr(y), uintptr(cx), uintptr(cy),
 				swpNoZOrder|swpNoActivate)
 		}
+		systemA11yPrefsChanged()
 		return 0, true
 
 	case wmPaint:
@@ -413,6 +414,7 @@ func (b *Backend) handleMessage(msg, wparam, lparam uintptr) (uintptr, bool) {
 		// keep the theme (issue #752). Unhandled on purpose, so
 		// DefWindowProc still sees it.
 		systemAppearanceChanged()
+		systemA11yPrefsChanged()
 		// A moved or resized taskbar arrives here too (SPI_SETWORKAREA).
 		// No filter: gui compares the list and drops the noise.
 		gui.DispatchScreensChanged(b.plat.w)
