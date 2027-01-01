@@ -9,6 +9,7 @@ import (
 	"github.com/go-gui-org/go-gui/gui/backend/internal/keyring"
 	"github.com/go-gui-org/go-gui/gui/backend/internal/nativehost"
 	"github.com/go-gui-org/go-gui/gui/backend/nativemenu"
+	"github.com/go-gui-org/go-gui/gui/internal/darwinffi"
 )
 
 // nativePlatform implements gui.NativePlatform for the Metal backend.
@@ -146,6 +147,35 @@ func (n *nativePlatform) SetWindowVibrancy(m gui.VibrancyMaterial) {
 
 func (n *nativePlatform) SetWindowOpacity(opacity float32) {
 	metalWindowSetAlpha(n.window, opacity)
+}
+
+const (
+	nsNormalWindowLevel   = 0
+	nsFloatingWindowLevel = 3
+)
+
+func metalWindowSetAlwaysOnTop(w *macWindow, onTop bool) {
+	windowLater(w, func(w *macWindow) {
+		w.alwaysOnTop = onTop
+		if !w.isFullscreen() && !w.fsTransitioning && !w.fsWanted {
+			applyMetalWindowLevel(w)
+		}
+	})
+}
+
+func applyMetalWindowLevel(w *macWindow) {
+	if w == nil || w.ns == 0 {
+		return
+	}
+	level := nsNormalWindowLevel
+	if w.alwaysOnTop {
+		level = nsFloatingWindowLevel
+	}
+	w.ns.Send(darwinffi.Sel("setLevel:"), level)
+}
+
+func (n *nativePlatform) SetAlwaysOnTop(onTop bool) {
+	metalWindowSetAlwaysOnTop(n.window, onTop)
 }
 
 func (n *nativePlatform) StartWindowDrag() {

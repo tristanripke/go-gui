@@ -39,7 +39,7 @@ const (
 // x11StateAtoms are the atoms syncWindowState reads. Interned once, in
 // New: every PropertyNotify compares against them.
 type x11StateAtoms struct {
-	state, maxVert, maxHorz, fullscreen, hidden xproto.Atom
+	state, maxVert, maxHorz, fullscreen, hidden, above xproto.Atom
 }
 
 // internStateAtoms fills p.stateAtoms.
@@ -50,6 +50,7 @@ func (p *platformState) internStateAtoms() {
 		maxHorz:    internAtom(p.conn, "_NET_WM_STATE_MAXIMIZED_HORZ"),
 		fullscreen: internAtom(p.conn, "_NET_WM_STATE_FULLSCREEN"),
 		hidden:     internAtom(p.conn, "_NET_WM_STATE_HIDDEN"),
+		above:      internAtom(p.conn, "_NET_WM_STATE_ABOVE"),
 	}
 }
 
@@ -65,6 +66,61 @@ func (p *platformState) sendWMMessage(atom xproto.Atom, words []uint32) {
 	xproto.SendEvent(p.conn, false, p.root,
 		xproto.EventMaskSubstructureRedirect|xproto.EventMaskSubstructureNotify,
 		string(ev.Bytes()))
+}
+
+// setInitialNetWMStateAbove rewrites _NET_WM_STATE on an unmapped window so
+// _NET_WM_STATE_ABOVE is present iff onTop is true. Calling this when
+// toggling AlwaysOnTop before initial MapWindow ensures a hidden-start window
+// with AlwaysOnTop:true -> SetAlwaysOnTop(false) -> Show() does not stay stuck
+// above other windows on initial map.
+func (p *platformState) setInitialNetWMStateAbove(onTop bool) {
+	if p.conn == nil || p.window == 0 ||
+		p.stateAtoms.state == 0 || p.stateAtoms.above == 0 {
+		return
+	}
+	var kept []byte
+	if r, err := xproto.GetProperty(p.conn, false, p.window, p.stateAtoms.state,
+		xproto.AtomAtom, 0, 64).Reply(); err == nil && r != nil {
+		for i := 0; i+4 <= len(r.Value); i += 4 {
+			atom := xproto.Atom(binary.LittleEndian.Uint32(r.Value[i:]))
+			if atom == p.stateAtoms.above {
+				continue
+			}
+			kept = append(kept, r.Value[i:i+4]...)
+		}
+	}
+	if onTop {
+		var atomBuf [4]byte
+		binary.LittleEndian.PutUint32(atomBuf[:], uint32(p.stateAtoms.above))
+		kept = append(kept, atomBuf[:]...)
+	}
+	if len(kept) == 0 {
+		xproto.DeleteProperty(p.conn, p.window, p.stateAtoms.state)
+	} else {
+		xproto.ChangeProperty(p.conn, xproto.PropModeReplace, p.window,
+			p.stateAtoms.state, xproto.AtomAtom, 32, uint32(len(kept)/4), kept)
+	}
+	p.alwaysOnTop = onTop
+}
+
+// applyInitialAlwaysOnTop writes _NET_WM_STATE_ABOVE directly onto the
+// window property before initial MapWindow so strict WMs and hidden-start
+// windows honor WindowCfg.AlwaysOnTop.
+func (p *platformState) applyInitialAlwaysOnTop(w *gui.Window) {
+	if w == nil || !w.AlwaysOnTop() {
+		return
+	}
+	p.setInitialNetWMStateAbove(true)
+}
+
+// replayAlwaysOnTop sends _NET_WM_STATE_ABOVE after initial MapWindow for
+// visible windows so window managers that ignore pre-map properties still
+// honor AlwaysOnTop.
+func (p *platformState) replayAlwaysOnTop(w *gui.Window) {
+	if w == nil || !w.AlwaysOnTop() || !w.IsVisible() || p.stateAtoms.above == 0 {
+		return
+	}
+	p.setNetWMState(netWMStateAdd, p.stateAtoms.above, 0)
 }
 
 // setNetWMState adds or removes up to two _NET_WM_STATE values.
@@ -103,6 +159,16 @@ func (b *Backend) syncWindowState() {
 	a := p.stateAtoms
 	maximized := netWMStateHas(r.Value, a.maxVert) && netWMStateHas(r.Value, a.maxHorz)
 	fullscreen := netWMStateHas(r.Value, a.fullscreen)
+	alwaysOnTop := netWMStateHas(r.Value, a.above)
+	// EWMH deletes _NET_WM_STATE when a window is withdrawn (hidden) and some
+	// WMs temporarily drop _NET_WM_STATE_ABOVE in fullscreen; preserve the
+	// requested state across hide/show and fullscreen transitions.
+	if (p.w == nil || p.w.IsVisible()) && (!fullscreen || alwaysOnTop) {
+		if alwaysOnTop != p.alwaysOnTop {
+			p.alwaysOnTop = alwaysOnTop
+			gui.DispatchWindowAlwaysOnTop(p.w, alwaysOnTop)
+		}
+	}
 	b.setStateHidden(netWMStateHas(r.Value, a.hidden))
 	if fullscreen != p.fullscreen {
 		p.fullscreen = fullscreen
@@ -177,6 +243,33 @@ func (n *nativePlatform) MinimizeWindow() {
 	if atom := internAtom(p.conn, "WM_CHANGE_STATE"); atom != 0 {
 		p.sendWMMessage(atom, []uint32{wmIconicState, 0, 0, 0, 0})
 	}
+}
+
+// SetAlwaysOnTop adds or removes _NET_WM_STATE_ABOVE on X11, or reports a
+// debug-mode refusal on Wayland.
+func (n *nativePlatform) SetAlwaysOnTop(onTop bool) {
+	p := n.plat()
+	if p.wl != nil {
+		if onTop && p.w != nil {
+			p.w.DebugWindowAlwaysOnTop("Wayland does not allow clients to pin a window always-on-top")
+		}
+		return
+	}
+	if p.conn == nil || p.stateAtoms.above == 0 {
+		return
+	}
+	p.alwaysOnTop = onTop
+	if p.w != nil && !p.w.IsVisible() {
+		p.setInitialNetWMStateAbove(onTop)
+		p.conn.Sync()
+		return
+	}
+	action := uint32(netWMStateRemove)
+	if onTop {
+		action = netWMStateAdd
+	}
+	p.setNetWMState(action, p.stateAtoms.above, 0)
+	p.conn.Sync()
 }
 
 // MaximizeWindow adds both maximized states.

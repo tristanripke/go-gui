@@ -98,6 +98,7 @@ func guiWindowMethods() []objc.MethodDef {
 			w.fsTransitioning = false
 			w.fsWanted = false
 			w.restoreFullscreenLimits()
+			applyMetalWindowLevel(w)
 			w.placeWindowButtons()
 			w.reportWindowState()
 		})},
@@ -112,6 +113,7 @@ func guiWindowMethods() []objc.MethodDef {
 			// Measured again after the title bar returns.
 			w.titlebarMeasured = false
 			w.restoreFullscreenLimits()
+			applyMetalWindowLevel(w)
 			w.placeWindowButtons()
 			w.reportWindowState()
 			// The report above changes nothing when windowDidResize: made

@@ -172,6 +172,12 @@ type WindowCfg struct {
 	// FixedSize disables user-driven window resizing when supported
 	// by the active backend.
 	FixedSize bool
+	// AlwaysOnTop keeps the window floating above ordinary windows when
+	// supported by the active backend (Win32 HWND_TOPMOST, X11
+	// _NET_WM_STATE_ABOVE, macOS NSFloatingWindowLevel). Can also be
+	// toggled at runtime with Window.SetAlwaysOnTop.
+	// exportaudit:keep — caller-facing config
+	AlwaysOnTop bool
 	// SoftKeyboardOverlays lets the OS soft keyboard cover the bottom of
 	// the view, as before issue #1109. By default the FillFill root and
 	// the top-level floats (dialogs, toasts) are laid out in the part of
@@ -288,6 +294,9 @@ func NewWindow(cfg WindowCfg) *Window {
 	// A new window paints on its first frame. Seeded here, not in the
 	// literal above: an atomic takes no literal (see window.go).
 	w.markLayoutRefresh(refreshInitial)
+	if cfg.AlwaysOnTop {
+		w.alwaysOnTop.Store(true)
+	}
 	// No lock: w is not shared yet. SetFileAccessAppID still replaces it.
 	w.fileAccess.appID = cfg.AppInfo.ID
 	w.clipEmu = emulatedClipboardFromEnv()

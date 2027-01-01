@@ -312,6 +312,9 @@ func newX11Pick(w *gui.Window, forced *rendererChoice) (*Backend, rendererChoice
 	b.plat.loadKeyboardInfo(conn)
 
 	loadCursors(&b.plat)
+	// Set _NET_WM_STATE_ABOVE directly on the window property before initial
+	// MapWindow so hidden-start windows and strict EWMH WMs honor AlwaysOnTop.
+	b.plat.applyInitialAlwaysOnTop(w)
 	// EGL below wraps an unmapped window as well as a mapped one.
 	mapAtStart(w, conn, win)
 
@@ -321,6 +324,7 @@ func newX11Pick(w *gui.Window, forced *rendererChoice) (*Backend, rendererChoice
 	if o := w.WindowOpacity(); o < 1 {
 		applyWindowOpacity(w, &b.plat, o)
 	}
+	b.plat.replayAlwaysOnTop(w)
 
 	// Flush all pending X requests and wait for the server to realize
 	// the window before EGL (on its own X connection) wraps it.

@@ -511,6 +511,9 @@ func openWin32Window(w *gui.Window, soft bool, rep *windowReports) (*Backend, er
 		applyWindowOpacityFunc(rep.addOpacity, hwnd,
 			fadeRefusal(b.plat.transparent, soft, b.plat.layered), o)
 	}
+	if w.AlwaysOnTop() {
+		applyAlwaysOnTop(hwnd, true)
+	}
 	// Detach the IME until a text widget takes focus and IMEStart
 	// re-attaches it, matching the focus gating on macOS and X11. Without
 	// this a composition can begin with nothing to render the preedit.
@@ -580,6 +583,9 @@ func (n *nativePlatform) ShowWindow() {
 		cmd = swRestore
 	}
 	pShowWindow.Call(n.b.plat.hwnd, cmd)
+	if n.b.plat.w != nil && n.b.plat.w.AlwaysOnTop() {
+		applyAlwaysOnTop(n.b.plat.hwnd, true)
+	}
 	pSetForegroundWindow.Call(n.b.plat.hwnd)
 }
 

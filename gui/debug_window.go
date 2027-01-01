@@ -57,6 +57,18 @@ func (w *Window) DebugWindowVSync(reason string) {
 		"window: vsync: %s", reason)
 }
 
+// DebugWindowAlwaysOnTop reports that Window.SetAlwaysOnTop could not
+// be honoured by the platform, and why. reason is the warn-once
+// discriminator, so each distinct cause is reported once.
+// exportaudit:keep — dev-diagnostic API called from gui/backend
+func (w *Window) DebugWindowAlwaysOnTop(reason string) {
+	if w == nil {
+		return
+	}
+	w.debugWarn(debugCheckWindowAlwaysOnTop, reason,
+		"window: AlwaysOnTop requested but %s", reason)
+}
+
 // DebugGradientResampled reports a fill gradient whose stops exceeded
 // the GPU shader uniform limit and were resampled down to it, which
 // costs some fidelity even with error-driven placement. Called by the

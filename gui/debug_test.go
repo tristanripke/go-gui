@@ -280,6 +280,7 @@ func TestCheckCategoryMapping(t *testing.T) {
 		{debugCheckWindowTransparency, DebugWindowDegraded},
 		{debugCheckWindowOpacity, DebugWindowDegraded},
 		{debugCheckWindowVSync, DebugWindowDegraded},
+		{debugCheckWindowAlwaysOnTop, DebugWindowDegraded},
 		{debugCheckUnresolvedKey, DebugUnresolvedKeys},
 		{debugCheckEffIDPhase, DebugUnresolvedKeys},
 		{debugCheckStampDrift, DebugStampDrift},

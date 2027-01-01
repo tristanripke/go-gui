@@ -83,6 +83,13 @@ type nativeTitlebar interface {
 	TitlebarArea() TitlebarArea
 }
 
+// nativeAlwaysOnTop is an optional capability for backends that can
+// keep a window floating above normal windows (Win32 HWND_TOPMOST,
+// X11 _NET_WM_STATE_ABOVE, macOS NSFloatingWindowLevel).
+type nativeAlwaysOnTop interface {
+	SetAlwaysOnTop(onTop bool)
+}
+
 // NativeSystemTray manages system tray icons and menus.
 type nativeSystemTray interface {
 	CreateSystemTray(cfg SystemTrayCfg, actionCb func(string)) (int, error)
@@ -283,6 +290,11 @@ func (w *Window) SetNativePlatform(np NativePlatform) {
 		np.TitlebarDark(w.titlebarDark)
 	}
 	w.replayPlacement()
+	if w.alwaysOnTop.Load() {
+		if p, ok := np.(nativeAlwaysOnTop); ok {
+			p.SetAlwaysOnTop(true)
+		}
+	}
 	w.reconcileHidden()
 	// Ask for a keep-awake request made before the backend attached.
 	w.reconcileKeepAwake()

@@ -485,6 +485,9 @@ func createWindowState(w *gui.Window) (*windowState, error) {
 	if o := w.WindowOpacity(); o < 1 {
 		metalWindowSetAlpha(win, o)
 	}
+	if w.AlwaysOnTop() {
+		metalWindowSetAlwaysOnTop(win, true)
+	}
 
 	// Cocoa content sizes are points, the same unit WindowCfg uses, so
 	// the limits go across unscaled. Skipped entirely when nothing is

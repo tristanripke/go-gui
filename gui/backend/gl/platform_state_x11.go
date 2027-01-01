@@ -182,6 +182,7 @@ type platformState struct {
 	maximized   bool
 	stateHidden bool
 	unmapped    bool
+	alwaysOnTop bool
 
 	// Input method. On X11, ime is nil only when the input method refused
 	// the context; when none is reachable yet it is a lost client that

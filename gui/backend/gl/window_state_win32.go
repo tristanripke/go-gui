@@ -41,6 +41,9 @@ const (
 	swMaximize = 3
 
 	placeFlags = swpNoZOrder | swpNoActivate
+
+	hwndInsertTopmost   = ^uintptr(0) // HWND_TOPMOST (-1)
+	hwndInsertNoTopmost = ^uintptr(1) // HWND_NOTOPMOST (-2)
 )
 
 // Window-state ops, the wParam of wmWindowOp. The state changes come
@@ -52,6 +55,7 @@ const (
 	windowOpFullscreen
 	windowOpResize
 	windowOpMove
+	windowOpAlwaysOnTop
 )
 
 // windowPlacement mirrors WINDOWPLACEMENT.
@@ -112,6 +116,27 @@ func (n *nativePlatform) MoveWindow(x, y int) {
 	n.postWindowOp(windowOpMove, packPair(x, y))
 }
 
+// SetAlwaysOnTop pins or unpins the window via HWND_TOPMOST.
+func (n *nativePlatform) SetAlwaysOnTop(onTop bool) {
+	var arg uintptr
+	if onTop {
+		arg = 1
+	}
+	n.postWindowOp(windowOpAlwaysOnTop, arg)
+}
+
+func applyAlwaysOnTop(hwnd uintptr, onTop bool) {
+	if hwnd == 0 {
+		return
+	}
+	insertAfter := hwndInsertNoTopmost
+	if onTop {
+		insertAfter = hwndInsertTopmost
+	}
+	pSetWindowPos.Call(hwnd, insertAfter, 0, 0, 0, 0,
+		swpNoMove|swpNoSize|swpNoActivate)
+}
+
 // WindowPosition returns the client area's corner in physical desktop
 // pixels. A minimized window sits at a parking position that means
 // nothing to an app, so it reports no position.
@@ -152,6 +177,8 @@ func (b *Backend) windowOp(op, arg uintptr) {
 		b.resizeClient(loWordS(arg), hiWordS(arg))
 	case windowOpMove:
 		b.moveClient(loWordS(arg), hiWordS(arg))
+	case windowOpAlwaysOnTop:
+		applyAlwaysOnTop(hwnd, arg != 0)
 	}
 }
 

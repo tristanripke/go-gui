@@ -10,6 +10,12 @@ and this project adheres to
 
 ### Added
 
+- **Always-on-top windows (`WindowCfg.AlwaysOnTop`, `Window.SetAlwaysOnTop`).**
+  Windows can now float above ordinary windows at creation or runtime via Win32
+  `HWND_TOPMOST`, X11 `_NET_WM_STATE_ABOVE`, and macOS `NSFloatingWindowLevel`,
+  with `Window.AlwaysOnTop()` reporting the cached state. State is applied
+  before initial X11 map, preserved across hide/show, and restored after macOS
+  fullscreen exit.
 - **An app can read the reduced-motion setting (#1724).**
   `Window.PrefersReducedMotion` reports whether the system asks for reduced
   motion, so an app can skip or shorten its own animations. It is false with no

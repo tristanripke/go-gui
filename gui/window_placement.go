@@ -23,8 +23,9 @@ type windowPlacement struct {
 	// maximized and fullscreen are what the OS last confirmed, through
 	// DispatchWindowState. Atomic for IsMaximized and IsFullscreen, as
 	// hidden is for IsVisible.
-	maximized  atomic.Bool
-	fullscreen atomic.Bool
+	maximized   atomic.Bool
+	fullscreen  atomic.Bool
+	alwaysOnTop atomic.Bool
 	// safeArea is the space the OS keeps along each edge, as the
 	// backend last reported it through DispatchSafeArea; nil until a
 	// report. Atomic because backends report from their own thread.

@@ -103,9 +103,17 @@ func (n *nativePlatform) ShowWindow() {
 	if n.b == nil || n.b.plat.conn == nil || n.b.plat.window == 0 {
 		return
 	}
+	wantAbove := n.b.plat.w != nil && n.b.plat.w.AlwaysOnTop()
+	if wantAbove {
+		n.b.plat.setInitialNetWMStateAbove(true)
+	}
 	xproto.MapWindow(n.b.plat.conn, n.b.plat.window)
 	xproto.ConfigureWindow(n.b.plat.conn, n.b.plat.window,
 		xproto.ConfigWindowStackMode, []uint32{xproto.StackModeAbove})
+	if wantAbove && n.b.plat.stateAtoms.above != 0 {
+		n.b.plat.setNetWMState(netWMStateAdd, n.b.plat.stateAtoms.above, 0)
+		n.b.plat.conn.Sync()
+	}
 }
 
 // HideWindow unmaps the window without destroying it, so a tray menu

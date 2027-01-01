@@ -131,6 +131,9 @@ type macWindow struct {
 	// fsHidden is the app's Hide, which isVisible cannot tell from
 	// minimized.
 	fsHidden bool
+	// alwaysOnTop remembers the requested floating level so exiting
+	// fullscreen can re-apply NSFloatingWindowLevel.
+	alwaysOnTop bool
 
 	// IME state of the content view. markedText is an
 	// NSAttributedString, +1, or 0 when nothing is composed. The two

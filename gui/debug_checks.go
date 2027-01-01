@@ -63,6 +63,9 @@ const (
 	// debugCheckWindowHide fires from Window.Hide on a platform that
 	// cannot hide a window (web, iOS, Android, Wayland).
 	debugCheckWindowHide
+	// debugCheckWindowAlwaysOnTop fires from a backend when
+	// Window.SetAlwaysOnTop cannot be honoured (e.g. Wayland).
+	debugCheckWindowAlwaysOnTop
 	// debugCheckUnresolvedKey fires from the state-key audit when a
 	// StateMap key is a bare leaf that the resolve pass scoped; see
 	// debug_state_keys.go.
@@ -170,7 +173,8 @@ func checkCategory(check debugCheck) DebugCategory {
 	case debugCheckDeferredLoop, debugCheckLinkNotOpened:
 		return DebugCallbacks
 	case debugCheckWindowTransparency, debugCheckWindowOpacity,
-		debugCheckWindowVSync, debugCheckWindowHide, debugCheckKeepAwake:
+		debugCheckWindowVSync, debugCheckWindowHide,
+		debugCheckWindowAlwaysOnTop, debugCheckKeepAwake:
 		return DebugWindowDegraded
 	case debugCheckUnresolvedKey, debugCheckEffIDPhase:
 		return DebugUnresolvedKeys
