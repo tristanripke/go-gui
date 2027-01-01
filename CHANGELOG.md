@@ -10,6 +10,11 @@ and this project adheres to
 
 ### Added
 
+- **Input selection and element bounds query APIs.** Added
+  `Window.InputSelection`, `Window.SetInputSelection`, `Window.ElementBounds`,
+  and `Window.InputSelectionRect` so callers can read or restore input selection
+  ranges and anchor floating popovers or toolbars to laid-out widgets or active
+  text selections.
 - **An app can read the reduced-motion setting (#1724).**
   `Window.PrefersReducedMotion` reports whether the system asks for reduced
   motion, so an app can skip or shorten its own animations. It is false with no
