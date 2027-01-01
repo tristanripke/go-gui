@@ -148,6 +148,148 @@ func (s *imageSrc) texel(x, y int) [4]uint8 {
 	return [4]uint8{p[i], p[i+1], p[i+2], p[i+3]}
 }
 
+// compositeImage blends an imageSrc through mask, hoisting per-row source
+// coordinates and row slices out of the inner pixel loop and eliminating
+// per-pixel interface calls.
+func (b *buffer) compositeImage(region image.Rectangle, s *imageSrc, mask *image.Alpha) {
+	if s.srcW <= 0 || s.srcH <= 0 || s.alpha <= 0 {
+		return
+	}
+	rect := region.Intersect(b.img.Bounds())
+	if rect.Empty() {
+		return
+	}
+	dstPix := b.img.Pix
+	srcPix := s.src.Pix
+	maxX := s.srcW - 1
+	maxY := s.srcH - 1
+	minX := s.minX
+	minY := s.minY
+	dstX := s.dstX
+	dstY := s.dstY
+	scaleX := s.scaleX
+	scaleY := s.scaleY
+	alpha := s.alpha
+	opaqueAlpha := alpha == 1
+
+	if s.nearest {
+		for y := rect.Min.Y; y < rect.Max.Y; y++ {
+			fy := (float32(y)+0.5-dstY)*scaleY - 0.5
+			var iy int
+			if !(fy > 0) {
+				iy = 0
+			} else if fy >= float32(maxY) {
+				iy = maxY
+			} else {
+				iy = int(fy + 0.5)
+			}
+			rowOff := s.src.PixOffset(minX, minY+iy)
+			srcRow := srcPix[rowOff : rowOff+s.srcW*4]
+			mi := mask.PixOffset(rect.Min.X, y)
+			di := b.img.PixOffset(rect.Min.X, y)
+			for x := rect.Min.X; x < rect.Max.X; x, mi, di = x+1, mi+1, di+4 {
+				m := uint32(mask.Pix[mi])
+				if m == 0 {
+					continue
+				}
+				fx := (float32(x)+0.5-dstX)*scaleX - 0.5
+				var ix int
+				if !(fx > 0) {
+					ix = 0
+				} else if fx >= float32(maxX) {
+					ix = maxX
+				} else {
+					ix = int(fx + 0.5)
+				}
+				si := ix * 4
+				cr, cg, cb, ca := srcRow[si], srcRow[si+1], srcRow[si+2], srcRow[si+3]
+				if !opaqueAlpha {
+					ca = uint8(float32(ca)*alpha + 0.5)
+				}
+				p := dstPix[di : di+4 : di+4]
+				if m == 0xff && ca == 0xff {
+					p[0], p[1], p[2], p[3] = cr, cg, cb, 0xff
+					continue
+				}
+				ma := m * 0x101
+				sr, sg, sb, sa := nrgbaTo16(cr, cg, cb, ca)
+				a := 0xffff - (sa * ma / 0xffff)
+				p[0] = uint8((uint32(p[0])*0x101*a + sr*ma) / 0xffff >> 8)
+				p[1] = uint8((uint32(p[1])*0x101*a + sg*ma) / 0xffff >> 8)
+				p[2] = uint8((uint32(p[2])*0x101*a + sb*ma) / 0xffff >> 8)
+				p[3] = uint8((uint32(p[3])*0x101*a + sa*ma) / 0xffff >> 8)
+			}
+		}
+		return
+	}
+
+	for y := rect.Min.Y; y < rect.Max.Y; y++ {
+		fy := (float32(y)+0.5-dstY)*scaleY - 0.5
+		var iy0, iy1 int
+		var ty float32
+		if !(fy > 0) {
+			iy0, iy1, ty = 0, 0, 0
+		} else if fy >= float32(maxY) {
+			iy0, iy1, ty = maxY, maxY, 0
+		} else {
+			iy0 = int(fy)
+			iy1 = iy0 + 1
+			ty = fy - float32(iy0)
+		}
+		off0 := s.src.PixOffset(minX, minY+iy0)
+		off1 := s.src.PixOffset(minX, minY+iy1)
+		row0 := srcPix[off0 : off0+s.srcW*4]
+		row1 := srcPix[off1 : off1+s.srcW*4]
+
+		mi := mask.PixOffset(rect.Min.X, y)
+		di := b.img.PixOffset(rect.Min.X, y)
+		for x := rect.Min.X; x < rect.Max.X; x, mi, di = x+1, mi+1, di+4 {
+			m := uint32(mask.Pix[mi])
+			if m == 0 {
+				continue
+			}
+			fx := (float32(x)+0.5-dstX)*scaleX - 0.5
+			var ix0, ix1 int
+			var tx float32
+			if !(fx > 0) {
+				ix0, ix1, tx = 0, 0, 0
+			} else if fx >= float32(maxX) {
+				ix0, ix1, tx = maxX, maxX, 0
+			} else {
+				ix0 = int(fx)
+				ix1 = ix0 + 1
+				tx = fx - float32(ix0)
+			}
+			i0 := ix0 * 4
+			i1 := ix1 * 4
+			c00 := row0[i0 : i0+4 : i0+4]
+			c10 := row0[i1 : i1+4 : i1+4]
+			c01 := row1[i0 : i0+4 : i0+4]
+			c11 := row1[i1 : i1+4 : i1+4]
+
+			cr := lerpU8(c00[0], c10[0], c01[0], c11[0], tx, ty)
+			cg := lerpU8(c00[1], c10[1], c01[1], c11[1], tx, ty)
+			cb := lerpU8(c00[2], c10[2], c01[2], c11[2], tx, ty)
+			ca := lerpU8(c00[3], c10[3], c01[3], c11[3], tx, ty)
+			if !opaqueAlpha {
+				ca = uint8(float32(ca)*alpha + 0.5)
+			}
+			p := dstPix[di : di+4 : di+4]
+			if m == 0xff && ca == 0xff {
+				p[0], p[1], p[2], p[3] = cr, cg, cb, 0xff
+				continue
+			}
+			ma := m * 0x101
+			sr, sg, sb, sa := nrgbaTo16(cr, cg, cb, ca)
+			a := 0xffff - (sa * ma / 0xffff)
+			p[0] = uint8((uint32(p[0])*0x101*a + sr*ma) / 0xffff >> 8)
+			p[1] = uint8((uint32(p[1])*0x101*a + sg*ma) / 0xffff >> 8)
+			p[2] = uint8((uint32(p[2])*0x101*a + sb*ma) / 0xffff >> 8)
+			p[3] = uint8((uint32(p[3])*0x101*a + sa*ma) / 0xffff >> 8)
+		}
+	}
+}
+
 // drawImage paints the optional background fill, then the image itself,
 // rounded to ClipRadius.
 func (r *renderer) drawImage(cmd *gui.RenderCmd) {

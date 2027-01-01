@@ -31,6 +31,11 @@ func validBox(x, y, w, h float32) bool {
 		inRange32(x) && inRange32(y)
 }
 
+// isInt32 reports whether v is a bounded, exact integer coordinate.
+func isInt32(v float32) bool {
+	return inRange32(v) && float32(int(v)) == v
+}
+
 // drawRect fills a (possibly rounded) rectangle.
 func (r *renderer) drawRect(cmd *gui.RenderCmd) {
 	if !cmd.Fill || cmd.Color.A == 0 {
@@ -46,6 +51,10 @@ func (r *renderer) drawRect(cmd *gui.RenderCmd) {
 	}
 	rad := cmd.Radius * s
 	region := r.buf.region(x, y, w, h)
+	if !(rad > 0) && isInt32(x) && isInt32(y) && isInt32(w) && isInt32(h) {
+		r.buf.fillRectSolid(region, cmd.Color)
+		return
+	}
 	r.buf.fillPath(region, r.buf.solid(cmd.Color),
 		func(z *vector.Rasterizer, ox, oy float32) {
 			pathRoundRect(z, ox, oy, x, y, w, h, rad, false)

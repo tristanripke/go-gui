@@ -1,6 +1,7 @@
 package soft
 
 import (
+	"encoding/binary"
 	"image"
 	"image/color"
 	"image/draw"
@@ -230,21 +231,77 @@ func (b *buffer) compositeUniform(region image.Rectangle, src *image.Uniform,
 	// to the buffer itself rather than trusting the caller's region.
 	rect := region.Intersect(img.Bounds())
 	width := rect.Dx()
+	if width <= 0 {
+		return
+	}
+	if opaque {
+		for y := rect.Min.Y; y < rect.Max.Y; y++ {
+			mi := mask.PixOffset(rect.Min.X-region.Min.X, y-region.Min.Y)
+			di := img.PixOffset(rect.Min.X, y)
+			coverage := mask.Pix[mi : mi+width]
+			row := img.Pix[di : di+width*4]
+			x := 0
+			for x < width {
+				m := coverage[x]
+				if m == 0 {
+					x++
+					for x+8 <= width && binary.LittleEndian.Uint64(coverage[x:]) == 0 {
+						x += 8
+					}
+					continue
+				}
+				if m == 0xff {
+					start := x
+					x++
+					for x+8 <= width && binary.LittleEndian.Uint64(coverage[x:]) == ^uint64(0) {
+						x += 8
+					}
+					for x < width && coverage[x] == 0xff {
+						x++
+					}
+					span := row[start*4 : x*4]
+					span[0], span[1], span[2], span[3] = cr, cg, cb, 0xff
+					if len(span) <= 16 {
+						for j := 4; j < len(span); j += 4 {
+							span[j], span[j+1], span[j+2], span[j+3] = cr, cg, cb, 0xff
+						}
+					} else {
+						for n := 4; n < len(span); {
+							n += copy(span[n:], span[:n])
+						}
+					}
+					continue
+				}
+				i := x * 4
+				p := row[i : i+4 : i+4]
+				ma := uint32(m) * 0x101
+				a := 0xffff - ma
+				p[0] = uint8((uint32(p[0])*0x101*a + sr*ma) / 0xffff >> 8)
+				p[1] = uint8((uint32(p[1])*0x101*a + sg*ma) / 0xffff >> 8)
+				p[2] = uint8((uint32(p[2])*0x101*a + sb*ma) / 0xffff >> 8)
+				p[3] = uint8((uint32(p[3])*0x101*a + sa*ma) / 0xffff >> 8)
+				x++
+			}
+		}
+		return
+	}
 	for y := rect.Min.Y; y < rect.Max.Y; y++ {
 		mi := mask.PixOffset(rect.Min.X-region.Min.X, y-region.Min.Y)
 		di := img.PixOffset(rect.Min.X, y)
 		coverage := mask.Pix[mi : mi+width]
 		row := img.Pix[di : di+width*4]
-		for x, m := range coverage {
+		x := 0
+		for x < width {
+			m := coverage[x]
 			if m == 0 {
+				x++
+				for x+8 <= width && binary.LittleEndian.Uint64(coverage[x:]) == 0 {
+					x += 8
+				}
 				continue
 			}
 			i := x * 4
 			p := row[i : i+4 : i+4]
-			if m == 0xff && opaque {
-				p[0], p[1], p[2], p[3] = cr, cg, cb, 0xff
-				continue
-			}
 			ma := uint32(m) * 0x101
 			a := 0xffff - sa*ma/0xffff
 			// No uint32 overflow, for the reason compositeSampled gives:
@@ -253,8 +310,77 @@ func (b *buffer) compositeUniform(region image.Rectangle, src *image.Uniform,
 			p[1] = uint8((uint32(p[1])*0x101*a + sg*ma) / 0xffff >> 8)
 			p[2] = uint8((uint32(p[2])*0x101*a + sb*ma) / 0xffff >> 8)
 			p[3] = uint8((uint32(p[3])*0x101*a + sa*ma) / 0xffff >> 8)
+			x++
 		}
 	}
+}
+
+// fillRectSolid paints an axis-aligned integer rectangle with solid color c,
+// skipping vector rasterization and the coverage mask. Every pixel in region
+// has exact 0xff coverage, so the output is byte-identical to fillPath.
+func (b *buffer) fillRectSolid(region image.Rectangle, c gui.Color) {
+	if region.Empty() || c.A == 0 {
+		return
+	}
+	img := b.img
+	rect := region.Intersect(img.Bounds())
+	if rect.Empty() {
+		return
+	}
+	width := rect.Dx()
+	rowBytes := width * 4
+	if c.A == 255 {
+		firstDI := img.PixOffset(rect.Min.X, rect.Min.Y)
+		firstRow := img.Pix[firstDI : firstDI+rowBytes]
+		firstRow[0], firstRow[1], firstRow[2], firstRow[3] = c.R, c.G, c.B, 0xff
+		for n := 4; n < rowBytes; {
+			n += copy(firstRow[n:], firstRow[:n])
+		}
+		for y := rect.Min.Y + 1; y < rect.Max.Y; y++ {
+			di := img.PixOffset(rect.Min.X, y)
+			copy(img.Pix[di:di+rowBytes], firstRow)
+		}
+		b.markDirty(region)
+		return
+	}
+	sr, sg, sb, sa := nrgbaTo16(c.R, c.G, c.B, c.A)
+	a := 0xffff - sa
+	srMa := sr * 0xffff
+	sgMa := sg * 0xffff
+	sbMa := sb * 0xffff
+	saMa := sa * 0xffff
+	for y := rect.Min.Y; y < rect.Max.Y; y++ {
+		di := img.PixOffset(rect.Min.X, y)
+		row := img.Pix[di : di+rowBytes]
+		for i := 0; i < rowBytes; i += 4 {
+			p := row[i : i+4 : i+4]
+			p[0] = uint8((uint32(p[0])*0x101*a + srMa) / 0xffff >> 8)
+			p[1] = uint8((uint32(p[1])*0x101*a + sgMa) / 0xffff >> 8)
+			p[2] = uint8((uint32(p[2])*0x101*a + sbMa) / 0xffff >> 8)
+			p[3] = uint8((uint32(p[3])*0x101*a + saMa) / 0xffff >> 8)
+		}
+	}
+	b.markDirty(region)
+}
+
+// nrgbaTo16 matches color.NRGBA.RGBA() without interface boxing.
+func nrgbaTo16(r, g, b, a uint8) (sr, sg, sb, sa uint32) {
+	a32 := uint32(a)
+	sr = uint32(r)
+	sr |= sr << 8
+	sr *= a32
+	sr /= 0xff
+	sg = uint32(g)
+	sg |= sg << 8
+	sg *= a32
+	sg /= 0xff
+	sb = uint32(b)
+	sb |= sb << 8
+	sb *= a32
+	sb /= 0xff
+	sa = a32
+	sa |= sa << 8
+	return sr, sg, sb, sa
 }
 
 // compositeSampled blends src over the buffer through mask, inside
@@ -276,6 +402,14 @@ func (b *buffer) compositeUniform(region image.Rectangle, src *image.Uniform,
 // a scratch color from At, so a sample does not allocate either.
 func (b *buffer) compositeSampled(region image.Rectangle, src image.Image,
 	mask *image.Alpha) {
+	switch s := src.(type) {
+	case *gradientSrc:
+		b.compositeGradient(region, s, mask)
+		return
+	case *imageSrc:
+		b.compositeImage(region, s, mask)
+		return
+	}
 
 	// The rasterizer clips its draw rect to the destination's bounds;
 	// this loop indexes Pix directly, so it must too. Callers pass a
