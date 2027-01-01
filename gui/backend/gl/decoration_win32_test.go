@@ -512,3 +512,154 @@ func TestHiddenTitlebarMessagesIgnoredOtherwise(t *testing.T) {
 		t.Errorf("hidden: TitlebarArea = %+v, want the zero value", got)
 	}
 }
+
+func TestHiddenTitlebarMaxButtonHitTest(t *testing.T) {
+	t.Parallel()
+	rect := maxButtonRect{x: 700, y: 0, w: 46, h: 32}
+	cases := []struct {
+		name string
+		res  uintptr
+		x, y float32
+		rect maxButtonRect
+		want uintptr
+	}{
+		{"inside max button", htClient, 720, 16, rect, htMaxButton},
+		{"top-left inclusive", htClient, 700, 0, rect, htMaxButton},
+		{"right edge exclusive", htClient, 746, 16, rect, htClient},
+		{"bottom edge exclusive", htClient, 720, 32, rect, htClient},
+		{"outside left", htClient, 699, 16, rect, htClient},
+		{"top resize band wins", htTop, 720, 2, rect, htTop},
+		{"empty rect ignored", htClient, 720, 16, maxButtonRect{}, htClient},
+	}
+	for _, c := range cases {
+		if got := hiddenTitlebarMaxButtonHitTest(c.res, c.x, c.y, c.rect); got != c.want {
+			t.Errorf("%s: got %d, want %d", c.name, got, c.want)
+		}
+	}
+
+	b := &Backend{}
+	np := &nativePlatform{b: b}
+	np.SetMaximizeButtonRect(700, 0, 46, 32)
+	if b.plat.maxBtnRect != rect {
+		t.Errorf("SetMaximizeButtonRect stored %+v, want %+v", b.plat.maxBtnRect, rect)
+	}
+	np.SetMaximizeButtonRect(700, 0, 0, 32)
+	if b.plat.maxBtnRect != (maxButtonRect{}) {
+		t.Errorf("clear stored %+v, want zero", b.plat.maxBtnRect)
+	}
+	np.SetMaximizeButtonRect(float32(math.Inf(1)), 0, 46, 32)
+	if b.plat.maxBtnRect != (maxButtonRect{}) {
+		t.Errorf("inf x stored %+v, want zero", b.plat.maxBtnRect)
+	}
+}
+
+func TestNcMaxButtonMouseForwarding(t *testing.T) {
+	t.Parallel()
+	var events []gui.EventType
+	w := gui.NewTestWindow(t, gui.WindowCfg{
+		Decorations: gui.DecorationHiddenTitlebar,
+		OnEvent: func(e *gui.Event, _ *gui.Window) {
+			events = append(events, e.Type)
+		},
+	})
+	b := &Backend{dpiScale: 1}
+	b.plat.w = w
+
+	// Ignored on non-hidden-titlebar windows.
+	if _, handled := b.handleMessage(wmNcLButtonDown, htMaxButton, 0); handled {
+		t.Error("WM_NCLBUTTONDOWN handled without hiddenTitlebar")
+	}
+
+	b.plat.hiddenTitlebar = true
+	b.plat.maxBtnRect = maxButtonRect{x: 700, y: 0, w: 46, h: 32}
+	// Ignored for non-HTMAXBUTTON hit codes.
+	if _, handled := b.handleMessage(wmNcLButtonDown, htCaption, 0); handled {
+		t.Error("WM_NCLBUTTONDOWN handled for HTCAPTION")
+	}
+	// Ignored when HTMAXBUTTON press lands outside the registered maxBtnRect.
+	if _, handled := b.handleMessage(wmNcLButtonDown, htMaxButton, packPair(100, 16)); handled {
+		t.Error("WM_NCLBUTTONDOWN handled outside maxBtnRect")
+	}
+	if _, handled := b.handleMessage(wmNcLButtonDblClk, htMaxButton, packPair(100, 16)); handled {
+		t.Error("WM_NCLBUTTONDBLCLK handled outside maxBtnRect")
+	}
+
+	lparam := packPair(720, 16)
+	if _, handled := b.handleMessage(wmNcMouseMove, htMaxButton, lparam); !handled {
+		t.Error("WM_NCMOUSEMOVE not handled for HTMAXBUTTON")
+	}
+	if _, handled := b.handleMessage(wmNcLButtonDown, htMaxButton, lparam); !handled {
+		t.Error("WM_NCLBUTTONDOWN not handled for HTMAXBUTTON")
+	}
+	if _, handled := b.handleMessage(wmNcLButtonUp, htMaxButton, lparam); !handled {
+		t.Error("WM_NCLBUTTONUP not handled for HTMAXBUTTON")
+	}
+	// Rapid second click on HTMAXBUTTON arrives as WM_NCLBUTTONDBLCLK.
+	if _, handled := b.handleMessage(wmNcLButtonDblClk, htMaxButton, lparam); !handled {
+		t.Error("WM_NCLBUTTONDBLCLK not handled for HTMAXBUTTON")
+	}
+	if _, handled := b.handleMessage(wmNcLButtonUp, htMaxButton, lparam); !handled {
+		t.Error("second WM_NCLBUTTONUP not handled for HTMAXBUTTON")
+	}
+	b.plat.trackingNCLeave = true
+	if _, handled := b.handleMessage(wmNcMouseLeave, 0, 0); !handled {
+		t.Error("WM_NCMOUSELEAVE not handled while tracking")
+	}
+
+	// HTMAXBUTTON -> HTCLIENT: WM_MOUSEMOVE cancels pending trackingNCLeave
+	// so a late WM_NCMOUSELEAVE does not emit a spurious EventMouseLeave.
+	b.plat.trackingNCLeave = true
+	if _, handled := b.handleMessage(wmMouseMove, 0, packPair(680, 16)); !handled {
+		t.Error("WM_MOUSEMOVE not handled")
+	}
+	if b.plat.trackingNCLeave {
+		t.Error("WM_MOUSEMOVE left trackingNCLeave set")
+	}
+	if _, handled := b.handleMessage(wmNcMouseLeave, 0, 0); handled {
+		t.Error("late WM_NCMOUSELEAVE handled after entering client area")
+	}
+
+	// HTMAXBUTTON -> HTTOP (another non-client zone): clears hover via
+	// EventMouseLeave while letting DefWindowProc handle the resize edge.
+	b.plat.trackingNCLeave = true
+	if _, handled := b.handleMessage(wmNcMouseMove, htTop, packPair(720, 1)); handled {
+		t.Error("WM_NCMOUSEMOVE on HTTOP should fall through to DefWindowProc")
+	}
+	if b.plat.trackingNCLeave {
+		t.Error("WM_NCMOUSEMOVE on HTTOP left trackingNCLeave set")
+	}
+
+	want := []gui.EventType{
+		gui.EventMouseMove,
+		gui.EventMouseDown,
+		gui.EventMouseUp,
+		gui.EventMouseDown,
+		gui.EventMouseUp,
+		gui.EventMouseLeave,
+		gui.EventMouseMove,
+		gui.EventMouseLeave,
+	}
+	if !slices.Equal(events, want) {
+		t.Errorf("events = %v, want %v", events, want)
+	}
+
+	// Client clicks, capture loss, focus loss, resize, and DPI changes clear
+	// trackingNCLeave so stale non-client leave notices are ignored.
+	for _, tc := range []struct {
+		name        string
+		msg, wp, lp uintptr
+	}{
+		{"WM_LBUTTONDOWN", wmLButtonDown, 0, packPair(100, 16)},
+		{"WM_LBUTTONUP", wmLButtonUp, 0, packPair(100, 16)},
+		{"WM_CAPTURECHANGED", wmCaptureChanged, 0, 0},
+		{"WM_SIZE", wmSize, sizeMinimized, 0},
+		{"WM_DPICHANGED", wmDPIChanged, 0, 0},
+		{"WM_KILLFOCUS", wmKillFocus, 0, 0},
+	} {
+		b.plat.trackingNCLeave = true
+		b.handleMessage(tc.msg, tc.wp, tc.lp)
+		if b.plat.trackingNCLeave {
+			t.Errorf("%s left trackingNCLeave set", tc.name)
+		}
+	}
+}

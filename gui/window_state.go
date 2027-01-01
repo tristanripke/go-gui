@@ -115,6 +115,10 @@ type windowBackend struct {
 	// a call made before the backend attaches is not lost.
 	titlebarDark    bool
 	titlebarDarkSet bool
+	// maxBtnRect is the logical client-area rect last passed to
+	// SetMaximizeButtonRect, replayed when the backend attaches.
+	maxBtnRect    [4]float32
+	maxBtnRectSet bool
 	// rendersShaders is set by a backend that runs custom shaders;
 	// see RendersShaders.
 	rendersShaders atomic.Bool

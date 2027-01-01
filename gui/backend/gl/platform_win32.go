@@ -216,6 +216,8 @@ type platformState struct {
 	frameless bool
 	// hiddenTitlebar records DecorationHiddenTitlebar.
 	hiddenTitlebar bool
+	// maxBtnRect is the opt-in custom maximize button rect for Snap Layouts.
+	maxBtnRect maxButtonRect
 	// fixedSize records cfg.FixedSize: such a window has no resize
 	// border to advertise in the hidden-title-bar hit test.
 	fixedSize bool
@@ -266,6 +268,8 @@ type platformState struct {
 	// trackingLeave is true while a TrackMouseEvent(TME_LEAVE) request
 	// is pending. WM_MOUSELEAVE consumes it.
 	trackingLeave bool
+	// trackingNCLeave tracks TME_LEAVE|TME_NONCLIENT for HTMAXBUTTON hover.
+	trackingNCLeave bool
 
 	// IME state. The two buffers are reused across composition messages
 	// so a keystroke costs no allocation; imeRect caches the last caret

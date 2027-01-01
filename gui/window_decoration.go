@@ -174,3 +174,25 @@ func (w *Window) TitlebarArea() TitlebarArea {
 	}
 	return area
 }
+
+// SetMaximizeButtonRect sets the logical client-area rectangle of a
+// custom maximize button on a DecorationHiddenTitlebar window. On
+// Windows 11, returning HTMAXBUTTON inside this region enables the
+// native Snap Layouts flyout on hover while routing clicks to the
+// button. Pass a non-positive or non-finite value to clear the
+// rectangle. No-op on other window decorations, on platforms without
+// snap-layout hit testing, and on a nil or destroyed window.
+func (w *Window) SetMaximizeButtonRect(x, y, width, height float32) {
+	if w == nil || w.destroyed.Load() || w.Config.Decorations != DecorationHiddenTitlebar {
+		return
+	}
+	if !f32IsFinite(x) || !f32IsFinite(y) || !f32IsFinite(width) || !f32IsFinite(height) ||
+		width <= 0 || height <= 0 {
+		x, y, width, height = 0, 0, 0, 0
+	}
+	w.maxBtnRect = [4]float32{x, y, width, height}
+	w.maxBtnRectSet = true
+	if h, ok := w.nativePlatform.(nativeMaximizeButton); ok {
+		h.SetMaximizeButtonRect(x, y, width, height)
+	}
+}

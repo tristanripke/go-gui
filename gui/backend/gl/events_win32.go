@@ -47,8 +47,14 @@ const (
 
 	// WM_MOUSELEAVE arrives once per TrackMouseEvent(TME_LEAVE) request,
 	// when the pointer leaves the client area.
-	wmMouseLeave = 0x02A3
-	tmeLeave     = 0x00000002
+	wmNcMouseMove     = 0x00A0
+	wmNcLButtonDown   = 0x00A1
+	wmNcLButtonUp     = 0x00A2
+	wmNcLButtonDblClk = 0x00A3
+	wmNcMouseLeave    = 0x02A2
+	wmMouseLeave      = 0x02A3
+	tmeLeave          = 0x00000002
+	tmeNonClient      = 0x00000010
 
 	wmApp = 0x8000
 
@@ -234,11 +240,15 @@ func (b *Backend) sendStartResize(resized bool) {
 // dispatches it. Returns (result, true) when the message is fully
 // handled, or (0, false) to defer to DefWindowProc.
 //
-//nolint:gocyclo // message dispatch switch
+//nolint:gocyclo,cyclop // message dispatch switch
 func (b *Backend) handleMessage(msg, wparam, lparam uintptr) (uintptr, bool) {
 	w := b.plat.w
 	switch msg {
 	case wmMouseMove:
+		// Moving into the client area ends any pending non-client hover
+		// on HTMAXBUTTON so a late WM_NCMOUSELEAVE cannot clear hover on
+		// an adjacent client control.
+		b.plat.trackingNCLeave = false
 		// Windows sends no leave notice unless asked, and the request
 		// is one-shot: re-arm on the first move after each leave.
 		if !b.plat.trackingLeave {
@@ -257,8 +267,10 @@ func (b *Backend) handleMessage(msg, wparam, lparam uintptr) (uintptr, bool) {
 		return 0, true
 
 	case wmLButtonDown:
+		b.plat.trackingNCLeave = false
 		return b.mouseButton(gui.EventMouseDown, gui.MouseLeft, lparam, true)
 	case wmLButtonUp:
+		b.plat.trackingNCLeave = false
 		return b.mouseButton(gui.EventMouseUp, gui.MouseLeft, lparam, false)
 	case wmRButtonDown:
 		return b.mouseButton(gui.EventMouseDown, gui.MouseRight, lparam, true)
@@ -278,6 +290,7 @@ func (b *Backend) handleMessage(msg, wparam, lparam uintptr) (uintptr, bool) {
 		return 0, true
 
 	case wmCaptureChanged:
+		b.plat.trackingNCLeave = false
 		// Win32 can revoke mouse capture without ever sending the
 		// matching button-up: another process calls SetCapture, a
 		// system modal or UAC prompt appears, Ctrl+Alt+Del or Win+L
@@ -341,6 +354,7 @@ func (b *Backend) handleMessage(msg, wparam, lparam uintptr) (uintptr, bool) {
 		return b.imeMessage(msg, wparam, lparam)
 
 	case wmSize:
+		b.plat.trackingNCLeave = false
 		// Minimized: stop asking for animation frames until restore
 		// (issue #943). True occlusion by other windows has no cheap
 		// Win32 signal, so only minimize counts.
@@ -368,6 +382,7 @@ func (b *Backend) handleMessage(msg, wparam, lparam uintptr) (uintptr, bool) {
 		return 0, true
 
 	case wmDPIChanged:
+		b.plat.trackingNCLeave = false
 		// The process is per-monitor-v2 aware, so DefWindowProc does
 		// not resize a top-level window when it crosses to a monitor
 		// with another scale factor: the app must adopt the rect
@@ -422,6 +437,7 @@ func (b *Backend) handleMessage(msg, wparam, lparam uintptr) (uintptr, bool) {
 		b.emit(gui.Event{Type: gui.EventFocused})
 		return 0, true
 	case wmKillFocus:
+		b.plat.trackingNCLeave = false
 		// Key-ups for a held Shift or Win key go to the window that has
 		// focus next.
 		b.emitKeyUps(b.plat.held.ReleaseAll())
@@ -438,18 +454,12 @@ func (b *Backend) handleMessage(msg, wparam, lparam uintptr) (uintptr, bool) {
 		}
 		return 0, false
 
-	case wmNcCalcSize:
-		// Returning zero with wparam set keeps the proposed rect as the
-		// client rect, so the client area covers the whole window and
-		// no caption strip is drawn. The resize border stays usable
-		// because WS_THICKFRAME is still in the style.
-		return b.ncCalcSize(wparam, lparam)
-
 	case wmNcActivate:
 		return b.ncActivate(wparam)
 
-	case wmNcHitTest:
-		return b.hitTestHiddenTitlebar(lparam)
+	case wmNcCalcSize, wmNcHitTest, wmNcMouseMove,
+		wmNcLButtonDown, wmNcLButtonUp, wmNcLButtonDblClk, wmNcMouseLeave:
+		return b.handleNcMessage(msg, wparam, lparam)
 
 	case wmWindowOp:
 		b.windowOp(wparam, lparam)
@@ -491,12 +501,20 @@ func (b *Backend) handleMessage(msg, wparam, lparam uintptr) (uintptr, bool) {
 
 func (b *Backend) mouseButton(t gui.EventType, btn gui.MouseButton,
 	lparam uintptr, down bool) (uintptr, bool) {
+	x, y := b.logicalXY(loWordS(lparam), hiWordS(lparam))
+	return b.mouseButtonAt(t, btn, x, y, down)
+}
+
+func (b *Backend) mouseButtonAt(t gui.EventType, btn gui.MouseButton,
+	x, y float32, down bool) (uintptr, bool) {
 
 	bit := uint8(1) << btn // btn is MouseLeft, MouseRight or MouseMiddle
 	if down {
 		if b.plat.buttonsDown == 0 {
 			b.plat.capturing = true
-			pSetCapture.Call(b.plat.hwnd)
+			if b.plat.hwnd != 0 {
+				pSetCapture.Call(b.plat.hwnd)
+			}
 		}
 		b.plat.buttonsDown |= bit
 	} else {
@@ -509,7 +527,6 @@ func (b *Backend) mouseButton(t gui.EventType, btn gui.MouseButton,
 			pReleaseCapture.Call()
 		}
 	}
-	x, y := b.logicalXY(loWordS(lparam), hiWordS(lparam))
 	b.emit(gui.Event{
 		Type:        t,
 		MouseX:      x,
@@ -518,6 +535,103 @@ func (b *Backend) mouseButton(t gui.EventType, btn gui.MouseButton,
 		Modifiers:   winkey.ModState(),
 	})
 	return 0, true
+}
+
+// trackNCMouseLeave asks Windows for one WM_NCMOUSELEAVE when the
+// pointer leaves hwnd's non-client area (used for HTMAXBUTTON hover).
+func trackNCMouseLeave(hwnd uintptr) bool {
+	tme := trackMouseEventW{dwFlags: tmeLeave | tmeNonClient, hwndTrack: hwnd}
+	tme.cbSize = uint32(unsafe.Sizeof(tme))
+	r, _, _ := pTrackMouseEvent.Call(uintptr(unsafe.Pointer(&tme)))
+	return r != 0
+}
+
+// handleNcMessage dispatches non-client messages for frameless and
+// hidden-title-bar windows (WM_NCCALCSIZE, WM_NCHITTEST, and
+// HTMAXBUTTON hover/click forwarding).
+func (b *Backend) handleNcMessage(msg, wparam, lparam uintptr) (uintptr, bool) {
+	switch msg {
+	case wmNcCalcSize:
+		return b.ncCalcSize(wparam, lparam)
+	case wmNcHitTest:
+		return b.hitTestHiddenTitlebar(lparam)
+	default:
+		return b.ncMaxButtonMouse(msg, wparam, lparam)
+	}
+}
+
+// liveLogicalXY converts physical client-pixel coordinates using the
+// window's live DPI scale when hwnd is valid (falling back to b.dpiScale
+// in headless tests), keeping WM_NCHITTEST and NC mouse forwarding in sync
+// across DPI transitions before WM_SIZE runs.
+func (b *Backend) liveLogicalXY(px, py int32) (float32, float32) {
+	s := b.dpiScale
+	if b.plat.hwnd != 0 {
+		s = windowScale(b.plat.hwnd)
+	}
+	if s <= 0 {
+		s = 1
+	}
+	return float32(px) / s, float32(py) / s
+}
+
+// ncMaxButtonMouse routes non-client mouse messages over HTMAXBUTTON on
+// a DecorationHiddenTitlebar window into normal client events so the
+// app's custom maximize button still highlights and receives clicks
+// while Windows 11 displays the Snap Layouts flyout.
+func (b *Backend) ncMaxButtonMouse(msg, wparam, lparam uintptr) (uintptr, bool) {
+	if !b.plat.hiddenTitlebar {
+		return 0, false
+	}
+	if msg == wmNcMouseLeave {
+		if !b.plat.trackingNCLeave {
+			return 0, false
+		}
+		b.plat.trackingNCLeave = false
+		b.emit(gui.Event{Type: gui.EventMouseLeave})
+		return 0, true
+	}
+	if wparam != htMaxButton {
+		// Moving from HTMAXBUTTON to another non-client zone (such as
+		// HTTOP/HTTOPRIGHT) does not fire WM_NCMOUSELEAVE, so clear
+		// hover here while still letting DefWindowProc handle the move.
+		if msg == wmNcMouseMove && b.plat.trackingNCLeave {
+			b.plat.trackingNCLeave = false
+			b.emit(gui.Event{Type: gui.EventMouseLeave})
+		}
+		return 0, false
+	}
+	pt := pointW{x: loWordS(lparam), y: hiWordS(lparam)}
+	if b.plat.hwnd != 0 {
+		if ok, _, _ := pScreenToClient.Call(b.plat.hwnd, uintptr(unsafe.Pointer(&pt))); ok == 0 {
+			return 0, false
+		}
+	}
+	x, y := b.liveLogicalXY(pt.x, pt.y)
+	switch msg {
+	case wmNcMouseMove:
+		if !b.plat.trackingNCLeave && b.plat.hwnd != 0 {
+			b.plat.trackingNCLeave = trackNCMouseLeave(b.plat.hwnd)
+		}
+		dx, dy := b.mouseDelta(x, y)
+		b.emit(gui.Event{
+			Type:      gui.EventMouseMove,
+			MouseX:    x,
+			MouseY:    y,
+			MouseDX:   dx,
+			MouseDY:   dy,
+			Modifiers: winkey.ModState(),
+		})
+		return 0, true
+	case wmNcLButtonDown, wmNcLButtonDblClk:
+		if !b.plat.maxBtnRect.contains(x, y) {
+			return 0, false
+		}
+		return b.mouseButtonAt(gui.EventMouseDown, gui.MouseLeft, x, y, true)
+	case wmNcLButtonUp:
+		return b.mouseButtonAt(gui.EventMouseUp, gui.MouseLeft, x, y, false)
+	}
+	return 0, false
 }
 
 // notchesToLines converts a WM_MOUSEWHEEL delta into gui.Event's scroll

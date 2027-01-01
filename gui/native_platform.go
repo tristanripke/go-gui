@@ -83,6 +83,13 @@ type nativeTitlebar interface {
 	TitlebarArea() TitlebarArea
 }
 
+// nativeMaximizeButton is the optional hook a desktop backend adds to
+// register a custom maximize button rect on a DecorationHiddenTitlebar
+// window (used on Windows 11 for HTMAXBUTTON Snap Layouts).
+type nativeMaximizeButton interface {
+	SetMaximizeButtonRect(x, y, w, h float32)
+}
+
 // NativeSystemTray manages system tray icons and menus.
 type nativeSystemTray interface {
 	CreateSystemTray(cfg SystemTrayCfg, actionCb func(string)) (int, error)
@@ -281,6 +288,12 @@ func (w *Window) SetNativePlatform(np NativePlatform) {
 	// setting got its titlebar from that instead.
 	if !applied && w.titlebarDarkSet && np != nil {
 		np.TitlebarDark(w.titlebarDark)
+	}
+	if w.maxBtnRectSet && np != nil {
+		if h, ok := np.(nativeMaximizeButton); ok {
+			r := w.maxBtnRect
+			h.SetMaximizeButtonRect(r[0], r[1], r[2], r[3])
+		}
 	}
 	w.replayPlacement()
 	w.reconcileHidden()

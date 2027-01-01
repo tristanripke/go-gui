@@ -19,6 +19,12 @@ and this project adheres to
 
 ### Added
 
+- **Custom maximize button hit-testing for Windows 11 Snap Layouts.**
+  `Window.SetMaximizeButtonRect(x, y, width, height)` lets
+  `DecorationHiddenTitlebar` windows register their custom maximize button
+  rectangle so Win32 returns `HTMAXBUTTON` on `WM_NCHITTEST` (enabling the
+  Windows 11 Snap Layouts flyout) while forwarding non-client hover and click
+  messages back into normal mouse events.
 - **A dialog can close on a click outside it (#1724).** Set
   `DialogCfg.ClickOutsideDismiss`. A left click or a tap outside the dialog then
   closes it and calls `OnCancelNo`, as Escape does. It is off by default, so a

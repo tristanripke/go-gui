@@ -261,3 +261,56 @@ func TestWindowControlsCloseHonorsOnCloseRequest(t *testing.T) {
 		t.Error("the close button closed the window past a veto")
 	}
 }
+
+type maxBtnPlatform struct {
+	noopNativePlatform
+	calls [][4]float32
+}
+
+func (p *maxBtnPlatform) SetMaximizeButtonRect(x, y, w, h float32) {
+	p.calls = append(p.calls, [4]float32{x, y, w, h})
+}
+
+func TestSetMaximizeButtonRect(t *testing.T) {
+	t.Parallel()
+	var nilWin *Window
+	nilWin.SetMaximizeButtonRect(10, 0, 46, 32)
+
+	// Non-hidden-titlebar windows ignore the hint.
+	def := NewTestWindow(t, WindowCfg{Decorations: DecorationDefault})
+	pDef := &maxBtnPlatform{}
+	def.SetNativePlatform(pDef)
+	def.SetMaximizeButtonRect(10, 0, 46, 32)
+	if len(pDef.calls) != 0 {
+		t.Errorf("default decoration forwarded %v, want none", pDef.calls)
+	}
+
+	// Hidden-titlebar window replays a rect set before attach and
+	// forwards subsequent updates and clears (including NaN/Inf).
+	w := NewTestWindow(t, WindowCfg{Decorations: DecorationHiddenTitlebar})
+	w.SetMaximizeButtonRect(700, 0, 46, 32)
+	p := &maxBtnPlatform{}
+	w.SetNativePlatform(p)
+	w.SetMaximizeButtonRect(720, 0, 46, 32)
+	w.SetMaximizeButtonRect(0, 0, 0, 0)
+	w.SetMaximizeButtonRect(10, 10, float32(math.NaN()), 32)
+	w.SetMaximizeButtonRect(float32(math.Inf(1)), 0, 46, 32)
+	w.SetMaximizeButtonRect(10, 0, float32(math.Inf(1)), 32)
+
+	want := [][4]float32{
+		{700, 0, 46, 32},
+		{720, 0, 46, 32},
+		{0, 0, 0, 0},
+		{0, 0, 0, 0},
+		{0, 0, 0, 0},
+		{0, 0, 0, 0},
+	}
+	if len(p.calls) != len(want) {
+		t.Fatalf("calls = %v, want %v", p.calls, want)
+	}
+	for i := range want {
+		if p.calls[i] != want[i] {
+			t.Errorf("call[%d] = %v, want %v", i, p.calls[i], want[i])
+		}
+	}
+}

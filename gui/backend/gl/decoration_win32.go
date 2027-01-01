@@ -3,6 +3,7 @@
 package gl
 
 import (
+	"math"
 	"unsafe"
 
 	"github.com/go-gui-org/go-gui/gui"
@@ -41,11 +42,12 @@ const (
 	scSize = 0xF000
 	scMove = 0xF010
 
-	htCaption  = 2
-	htRight    = 11
-	htTop      = 12
-	htTopLeft  = 13
-	htTopRight = 14
+	htCaption   = 2
+	htMaxButton = 9
+	htRight     = 11
+	htTop       = 12
+	htTopLeft   = 13
+	htTopRight  = 14
 
 	// GetSystemMetrics indexes for the sizing frame. SM_CYFRAME is the
 	// frame height, and SM_CXPADDEDBORDER the extra border that
@@ -533,6 +535,33 @@ func (b *Backend) ncActivate(wparam uintptr) (uintptr, bool) {
 	return res, true
 }
 
+// maxButtonRect is the opt-in logical client-area rectangle of a custom
+// maximize button on a DecorationHiddenTitlebar window.
+type maxButtonRect struct {
+	x, y, w, h float32
+}
+
+func (r maxButtonRect) contains(x, y float32) bool {
+	return r.w > 0 && r.h > 0 &&
+		x >= r.x && x < r.x+r.w &&
+		y >= r.y && y < r.y+r.h
+}
+
+func f32Finite(v float32) bool {
+	f := float64(v)
+	return !math.IsNaN(f) && !math.IsInf(f, 0)
+}
+
+// hiddenTitlebarMaxButtonHitTest promotes an HTCLIENT hit inside rect to
+// HTMAXBUTTON so Windows 11 shows the native Snap Layouts flyout. Any
+// non-client hit (such as the top resize band) is preserved.
+func hiddenTitlebarMaxButtonHitTest(res uintptr, lx, ly float32, rect maxButtonRect) uintptr {
+	if res == htClient && rect.contains(lx, ly) {
+		return htMaxButton
+	}
+	return res
+}
+
 // hitTestHiddenTitlebar answers WM_NCHITTEST for a hidden-title-bar window.
 // Any other window falls through to DefWindowProc.
 func (b *Backend) hitTestHiddenTitlebar(lparam uintptr) (uintptr, bool) {
@@ -553,7 +582,29 @@ func (b *Backend) hitTestHiddenTitlebar(lparam uintptr) (uintptr, bool) {
 	}
 	band := int32(hitBandPx) * int32(dpiForWindow(hwnd)) / 96
 	maximized := isZoomed(hwnd)
-	return hiddenTitlebarHitTest(def, hiWordS(lparam), wr.top, band, maximized), true
+	res := hiddenTitlebarHitTest(def, hiWordS(lparam), wr.top, band, maximized)
+	if res == htClient && b.plat.maxBtnRect.w > 0 && b.plat.maxBtnRect.h > 0 {
+		pt := pointW{x: loWordS(lparam), y: hiWordS(lparam)}
+		if ok, _, _ := pScreenToClient.Call(hwnd, uintptr(unsafe.Pointer(&pt))); ok != 0 {
+			lx, ly := b.liveLogicalXY(pt.x, pt.y)
+			res = hiddenTitlebarMaxButtonHitTest(res, lx, ly, b.plat.maxBtnRect)
+		}
+	}
+	return res, true
+}
+
+// SetMaximizeButtonRect sets the logical client-area rect of a custom
+// maximize button on a DecorationHiddenTitlebar window so WM_NCHITTEST
+// returns HTMAXBUTTON and Windows 11 shows the Snap Layouts flyout.
+func (n *nativePlatform) SetMaximizeButtonRect(x, y, w, h float32) {
+	if n == nil || n.b == nil {
+		return
+	}
+	if !f32Finite(x) || !f32Finite(y) || !f32Finite(w) || !f32Finite(h) || w <= 0 || h <= 0 {
+		n.b.plat.maxBtnRect = maxButtonRect{}
+		return
+	}
+	n.b.plat.maxBtnRect = maxButtonRect{x: x, y: y, w: w, h: h}
 }
 
 // TitlebarArea reports the strip a DecorationHiddenTitlebar window leaves
