@@ -490,6 +490,33 @@ func dataGridLoadErrorText() string {
 	return gg.CurrentLocale().StrLoadError
 }
 
+// dataGridPresentationDataRowCount returns the number of data rows in
+// presentation (excluding group headers and expanded detail rows).
+func dataGridPresentationDataRowCount(cfg *DataGridCfg, presentation dataGridPresentation) int {
+	if len(presentation.DataToDisplay) == len(presentation.Rows) {
+		return len(presentation.Rows)
+	}
+	return dataGridPresentationDataRowsBefore(cfg, presentation, len(presentation.Rows))
+}
+
+// dataGridPresentationDataRowsBefore counts valid data rows in
+// presentation.Rows[:limit].
+func dataGridPresentationDataRowsBefore(cfg *DataGridCfg, presentation dataGridPresentation, limit int) int {
+	limit = max(0, min(limit, len(presentation.Rows)))
+	if len(presentation.DataToDisplay) == len(presentation.Rows) {
+		return limit
+	}
+	n := 0
+	for i := range limit {
+		entry := presentation.Rows[i]
+		if entry.Kind == dataGridDisplayRowData &&
+			entry.DataRowIdx >= 0 && entry.DataRowIdx < len(cfg.Rows) {
+			n++
+		}
+	}
+	return n
+}
+
 func dataGridScrollBodyRows(
 	dctx dataGridCtx,
 	presentation dataGridPresentation,
@@ -530,6 +557,10 @@ func dataGridScrollBodyRows(
 		}))
 	}
 
+	dataOrdinal := 0
+	if firstVisible > 0 {
+		dataOrdinal = dataGridPresentationDataRowsBefore(cfg, presentation, firstVisible)
+	}
 	for rowIdx := firstVisible; rowIdx <= lastVisible; rowIdx++ {
 		if rowIdx < 0 || rowIdx >= len(presentation.Rows) {
 			continue
@@ -555,7 +586,8 @@ func dataGridScrollBodyRows(
 		}
 		rows = append(rows, dataGridRowView(dctx,
 			cfg.Rows[entry.DataRowIdx], entry.DataRowIdx,
-			rowDeleteEnabled))
+			dctx.headerRows+dctx.frozenDataRows+dataOrdinal, rowDeleteEnabled))
+		dataOrdinal++
 	}
 
 	if virtualize && lastVisible < lastRowIdx {

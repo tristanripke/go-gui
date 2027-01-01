@@ -17,6 +17,7 @@ package metal
 // and a held lock would then deadlock.
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"unsafe"
@@ -75,6 +76,11 @@ type a11yRect struct {
 	X, Y, W, H float64
 }
 
+// a11yRange is NSRange: location and length as two uint64s.
+type a11yRange struct {
+	Loc, Len uint64
+}
+
 // nsAccessibilityPriorityHigh is NSAccessibilityPriorityHigh.
 const nsAccessibilityPriorityHigh = 90
 
@@ -121,11 +127,13 @@ var a11yRoleNames = [...]string{
 	// (accessibilitySubrole below), as AppKit's own NSButton of
 	// type toggle reports it (#1483).
 	gui.AccessRoleToggleButton: "NSAccessibilityCheckBoxRole",
+	gui.AccessRoleColumnHeader: "NSAccessibilityCellRole",
+	gui.AccessRoleRowHeader:    "NSAccessibilityCellRole",
 }
 
 // The build fails when gui adds a role that the table above does not
 // give: the array index is then out of range.
-var _ = [1]struct{}{}[len(a11yRoleNames)-int(gui.AccessRoleToggleButton)-1]
+var _ = [1]struct{}{}[len(a11yRoleNames)-int(gui.AccessRoleRowHeader)-1]
 
 // a11ySyms holds the AppKit symbols. They are read on first use, not
 // at init, so an app that never starts the accessibility tree never
@@ -223,6 +231,12 @@ type a11yElem struct {
 	// parent is the index of the parent node, or -1 for the root.
 	parent   int
 	children []int
+
+	hasGrid  bool
+	rowIndex int
+	colIndex int
+	rowSpan  int
+	colSpan  int
 }
 
 func (e *a11yElem) releaseTexts() {
@@ -394,7 +408,136 @@ func a11yElementMethods() []objc.MethodDef {
 		{Cmd: sel("accessibilityPerformDecrement"), Fn: perform(gui.A11yActionDecrement)},
 		{Cmd: sel("accessibilityPerformConfirm"), Fn: perform(gui.A11yActionConfirm)},
 		{Cmd: sel("accessibilityPerformCancel"), Fn: perform(gui.A11yActionCancel)},
+		{Cmd: sel("accessibilityRowIndexRange"), Fn: func(self objc.ID, _ objc.SEL) a11yRange {
+			_, e, _ := a11yLookup(self)
+			return a11yRowIndexRange(e)
+		}},
+		{Cmd: sel("accessibilityColumnIndexRange"), Fn: func(self objc.ID, _ objc.SEL) a11yRange {
+			_, e, _ := a11yLookup(self)
+			return a11yColumnIndexRange(e)
+		}},
+		{Cmd: sel("accessibilityColumnHeaderUIElements"), Fn: func(self objc.ID, _ objc.SEL) objc.ID {
+			return a11yGridHeaders(self, gui.AccessRoleColumnHeader)
+		}},
+		{Cmd: sel("accessibilityRowHeaderUIElements"), Fn: func(self objc.ID, _ objc.SEL) objc.ID {
+			return a11yGridHeaders(self, gui.AccessRoleRowHeader)
+		}},
 	}
+}
+
+func a11yIsGridCellRole(role gui.AccessRole) bool {
+	return role == gui.AccessRoleGridCell ||
+		role == gui.AccessRoleColumnHeader ||
+		role == gui.AccessRoleRowHeader
+}
+
+func a11ySupportsGridHeaders(e *a11yElem) bool {
+	if e == nil {
+		return false
+	}
+	return e.role == gui.AccessRoleGrid || (e.hasGrid && a11yIsGridCellRole(e.role))
+}
+
+func a11yRowIndexRange(e *a11yElem) a11yRange {
+	if e != nil && e.hasGrid && a11yIsGridCellRole(e.role) {
+		return a11yRange{Loc: uint64(max(e.rowIndex, 0)), Len: uint64(max(e.rowSpan, 1))}
+	}
+	return a11yRange{Loc: uint64(nsNotFound), Len: 0}
+}
+
+func a11yColumnIndexRange(e *a11yElem) a11yRange {
+	if e != nil && e.hasGrid && a11yIsGridCellRole(e.role) {
+		return a11yRange{Loc: uint64(max(e.colIndex, 0)), Len: uint64(max(e.colSpan, 1))}
+	}
+	return a11yRange{Loc: uint64(nsNotFound), Len: 0}
+}
+
+func a11yGridHeaders(self objc.ID, role gui.AccessRole) objc.ID {
+	ctx, e, idx := a11yLookup(self)
+	if idx < 0 || !a11ySupportsGridHeaders(e) {
+		return 0
+	}
+	return a11yArray(ctx, a11yGridHeaderIndices(ctx, idx, role))
+}
+
+// a11yWalkGridSubtree visits descendants of gridIdx in document pre-order,
+// skipping any nested AccessRoleGrid subtrees so headers stay scoped to their
+// owning grid without scanning the whole window tree.
+func a11yWalkGridSubtree(ctx *a11yCtx, gridIdx int, visit func(i int, e *a11yElem)) {
+	if ctx == nil || gridIdx < 0 || gridIdx >= ctx.active {
+		return
+	}
+	rootChildren := ctx.elems[gridIdx].children
+	stack := make([]int, 0, len(rootChildren))
+	for _, c := range slices.Backward(rootChildren) {
+		stack = append(stack, c)
+	}
+	for len(stack) > 0 {
+		cur := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if cur < 0 || cur >= ctx.active {
+			continue
+		}
+		ce := &ctx.elems[cur]
+		if ce.role == gui.AccessRoleGrid {
+			continue
+		}
+		visit(cur, ce)
+		for _, c := range slices.Backward(ce.children) {
+			stack = append(stack, c)
+		}
+	}
+}
+
+// a11yGridHeaderIndices returns the matching column or row header element
+// indices for either a grid container (all headers of role in that grid) or
+// a cell/header item (the headers of role spanning that item's column or row).
+func a11yGridHeaderIndices(ctx *a11yCtx, idx int, role gui.AccessRole) []int {
+	if ctx == nil || idx < 0 || idx >= ctx.active {
+		return nil
+	}
+	e := &ctx.elems[idx]
+	if e.role == gui.AccessRoleGrid {
+		var matches []int
+		a11yWalkGridSubtree(ctx, idx, func(i int, h *a11yElem) {
+			if h.role == role {
+				matches = append(matches, i)
+			}
+		})
+		return matches
+	}
+	if !e.hasGrid || !a11yIsGridCellRole(e.role) {
+		return nil
+	}
+	gridIdx := a11yGridAncestor(ctx, idx)
+	if gridIdx < 0 {
+		return nil
+	}
+	cellRowEnd := e.rowIndex + max(e.rowSpan, 1)
+	cellColEnd := e.colIndex + max(e.colSpan, 1)
+	var matches []int
+	a11yWalkGridSubtree(ctx, gridIdx, func(i int, h *a11yElem) {
+		if i == idx || h.role != role || !h.hasGrid {
+			return
+		}
+		if role == gui.AccessRoleColumnHeader {
+			if h.colIndex < cellColEnd && h.colIndex+max(h.colSpan, 1) > e.colIndex {
+				matches = append(matches, i)
+			}
+		} else if h.rowIndex < cellRowEnd && h.rowIndex+max(h.rowSpan, 1) > e.rowIndex {
+			matches = append(matches, i)
+		}
+	})
+	return matches
+}
+
+func a11yGridAncestor(ctx *a11yCtx, idx int) int {
+	for p := ctx.elems[idx].parent; p >= 0 && p < ctx.active; p = ctx.elems[p].parent {
+		if ctx.elems[p].role == gui.AccessRoleGrid {
+			return p
+		}
+	}
+	return -1
 }
 
 // a11yArray returns an autoreleased NSArray of the elements of the
@@ -493,6 +636,11 @@ func a11ySyncBridge(token uintptr, nodes []gui.A11yNode, count, focusedIdx int, 
 		e.value.set(n.Value)
 		e.help.set(n.Description)
 		e.frame = a11yScreenRect(ox, oy, n.X, n.Y, n.W, n.H, windowH)
+		e.hasGrid = n.HasGrid
+		e.rowIndex = n.RowIndex
+		e.colIndex = n.ColIndex
+		e.rowSpan = n.RowSpan
+		e.colSpan = n.ColSpan
 		// The tree is in pre-order, so a valid parent is an earlier node.
 		// A parent that is out of range, the node itself or a later node
 		// attaches the node to the root. A later or self parent would make

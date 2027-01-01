@@ -141,7 +141,7 @@ func newDataGridRowClickCtx(dctx dataGridCtx) *dataGridRowClickCtx {
 	}
 }
 
-func dataGridRowView(dctx dataGridCtx, rowData GridRow, rowIdx int, showDeleteAction bool) gg.View {
+func dataGridRowView(dctx dataGridCtx, rowData GridRow, rowIdx, gridRow int, showDeleteAction bool) gg.View {
 	cfg := dctx.cfg
 	rc := dctx.rowClick
 	if rc == nil {
@@ -151,7 +151,7 @@ func dataGridRowView(dctx dataGridCtx, rowData GridRow, rowIdx int, showDeleteAc
 	isSelected := cfg.Selection.SelectedRowIDs[rowID]
 	isEditingRow := dctx.editingRowID == rowID && rc.editEnabled
 
-	cells := dataGridBuildRowCells(dctx, rowData, rowIdx, isEditingRow)
+	cells := dataGridBuildRowCells(dctx, rowData, rowIdx, gridRow, isEditingRow)
 	if showDeleteAction {
 		cells.addDelete(dataGridRowDeleteButton(dctx, rowID))
 	}
@@ -202,7 +202,7 @@ func dataGridRowView(dctx dataGridCtx, rowData GridRow, rowIdx int, showDeleteAc
 
 // dataGridBuildRowCells builds one display cell per column, swapping
 // in the editor for editable cells of the editing row.
-func dataGridBuildRowCells(dctx dataGridCtx, rowData GridRow, rowIdx int, isEditingRow bool) dataGridRowCells {
+func dataGridBuildRowCells(dctx dataGridCtx, rowData GridRow, rowIdx, gridRow int, isEditingRow bool) dataGridRowCells {
 	cfg := dctx.cfg
 	columns := dctx.columns
 	columnWidths := dctx.columnWidths
@@ -269,6 +269,7 @@ func dataGridBuildRowCells(dctx dataGridCtx, rowData GridRow, rowIdx int, isEdit
 		cells.add(gg.Row(gg.ContainerCfg{
 			ID:       cellIDs.next(col.ID),
 			A11YRole: gg.AccessRoleGridCell,
+			A11YGrid: gg.NewAccessGridCell(gridRow, colIdx),
 			Width:    dataGridColumnWidthFor(col, columnWidths),
 			Sizing:   gg.FixedFill,
 			// A committed value wider than its column would paint over
@@ -702,27 +703,29 @@ func dataGridTopBand(cfg *DataGridCfg, height float32, linkX string, content gg.
 	})
 }
 
-func dataGridFrozenTopViews(dctx dataGridCtx, frozenTopIndices []int, showDeleteAction bool) ([]gg.View, int) {
+func dataGridFrozenTopViews(dctx dataGridCtx, frozenTopIndices []int, showDeleteAction bool) ([]gg.View, int, int) {
 	cfg := dctx.cfg
 	if len(frozenTopIndices) == 0 {
-		return nil, 0
+		return nil, 0, 0
 	}
 	views := make([]gg.View, 0, len(frozenTopIndices)*2)
 	displayRows := 0
+	dataRows := 0
 	for _, rowIdx := range frozenTopIndices {
 		if rowIdx < 0 || rowIdx >= len(cfg.Rows) {
 			continue
 		}
 		rowData := cfg.Rows[rowIdx]
 		rowID := dataGridRowID(rowData, rowIdx)
-		views = append(views, dataGridRowView(dctx, rowData, rowIdx, showDeleteAction))
+		views = append(views, dataGridRowView(dctx, rowData, rowIdx, dctx.headerRows+dataRows, showDeleteAction))
+		dataRows++
 		displayRows++
 		if cfg.DetailRowView != nil && dataGridDetailRowExpanded(cfg, rowID) {
 			views = append(views, dataGridDetailRowView(dctx, rowData, rowIdx))
 			displayRows++
 		}
 	}
-	return views, displayRows
+	return views, displayRows, dataRows
 }
 
 // dataGridFrozenTopDisplayRowCount counts the rows dataGridFrozenTopViews

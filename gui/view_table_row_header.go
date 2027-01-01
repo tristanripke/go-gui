@@ -244,9 +244,15 @@ func tableRowHeaderCell(
 		}
 	}
 
+	role := AccessRoleRowHeader
+	if isHeader {
+		role = AccessRoleColumnHeader
+	}
+
 	return Column(ContainerCfg{
-		A11YRole:    AccessRoleGridCell,
+		A11YRole:    role,
 		A11YCfg:     A11YCfg{A11YLabel: label},
+		A11YGrid:    NewAccessGridCell(rowIdx, 0),
 		Color:       ColorTransparent,
 		ColorBorder: cfg.Colors.Border,
 		SizeBorder:  BorderPx(cellBorder),

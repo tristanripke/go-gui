@@ -74,12 +74,12 @@ func resize(s []int, n int) []int {
 func namedByContent(r gui.AccessRole) bool {
 	switch r {
 	case gui.AccessRoleButton, gui.AccessRoleCheckbox,
-		gui.AccessRoleDisclosure, gui.AccessRoleGridCell,
-		gui.AccessRoleHeading, gui.AccessRoleLink,
+		gui.AccessRoleColumnHeader, gui.AccessRoleDisclosure,
+		gui.AccessRoleGridCell, gui.AccessRoleHeading, gui.AccessRoleLink,
 		gui.AccessRoleListItem, gui.AccessRoleMenuItem,
-		gui.AccessRoleRadioButton, gui.AccessRoleSwitchToggle,
-		gui.AccessRoleTabItem, gui.AccessRoleTreeItem,
-		gui.AccessRoleToggleButton:
+		gui.AccessRoleRadioButton, gui.AccessRoleRowHeader,
+		gui.AccessRoleSwitchToggle, gui.AccessRoleTabItem,
+		gui.AccessRoleTreeItem, gui.AccessRoleToggleButton:
 		return true
 	}
 	return false

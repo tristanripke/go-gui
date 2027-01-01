@@ -465,6 +465,12 @@ type ContainerCfg struct {
 	// exportaudit:keep — caller-facing config for container-built range controls (#664)
 	A11YValue AccessValue
 
+	// A11YGrid carries grid dimensions (on AccessRoleGrid) or 0-based cell
+	// coordinates and spans (on AccessRoleGridCell, AccessRoleColumnHeader,
+	// AccessRoleRowHeader) for native screen-reader table navigation.
+	// exportaudit:keep — caller-facing config for grid/table accessibility
+	A11YGrid AccessGrid
+
 	// Internal — set by factory functions.
 	axis                 Axis
 	shapeType            shapeType // zero = shapeRectangle

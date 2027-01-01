@@ -74,7 +74,7 @@ func freezeCells(row *Layout) []*Layout {
 	var cells []*Layout
 	for i := range row.Children {
 		c := &row.Children[i]
-		if c.Shape.A11YRole == AccessRoleGridCell {
+		if isGridCellRole(c.Shape.A11YRole) {
 			cells = append(cells, c)
 			continue
 		}

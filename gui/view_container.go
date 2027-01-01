@@ -171,7 +171,9 @@ func makeContainerA11Y(c *ContainerCfg, w *Window) *accessInfo {
 		return c.a11Y
 	}
 	info := c.a11yInfo(w, "")
-	if !c.A11YValue.IsSet() {
+	hasValue := c.A11YValue.IsSet()
+	hasGrid := c.A11YGrid.IsSet()
+	if !hasValue && !hasGrid {
 		return info
 	}
 	// a11yInfo returns nil when there is no label or description, and a
@@ -180,9 +182,14 @@ func makeContainerA11Y(c *ContainerCfg, w *Window) *accessInfo {
 	if info == nil {
 		info = w.allocAccessInfo(accessInfo{})
 	}
-	info.ValueNum = c.A11YValue.Now
-	info.ValueMin = c.A11YValue.Min
-	info.ValueMax = c.A11YValue.Max
+	if hasValue {
+		info.ValueNum = c.A11YValue.Now
+		info.ValueMin = c.A11YValue.Min
+		info.ValueMax = c.A11YValue.Max
+	}
+	if hasGrid {
+		info.Grid = c.A11YGrid
+	}
 	return info
 }
 

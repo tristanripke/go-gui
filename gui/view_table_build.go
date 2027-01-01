@@ -26,7 +26,9 @@ func tableBuildRow(
 
 	// The row header leads the row but is not one of its cells, so
 	// colIdx below still indexes columnWidths and ColumnAlignments.
+	colOffset := 0
 	if rh.on {
+		colOffset = 1
 		cells = append(cells, tableRowHeaderCell(cfg, rowIdx, rh,
 			cellBorder, selected, multiSelect, onSelect))
 	}
@@ -84,8 +86,14 @@ func tableBuildRow(
 			}
 		}
 
+		cellRole := AccessRoleGridCell
+		if cell.HeadCell {
+			cellRole = AccessRoleColumnHeader
+		}
+
 		cells = append(cells, Column(ContainerCfg{
-			A11YRole:    AccessRoleGridCell,
+			A11YRole:    cellRole,
+			A11YGrid:    NewAccessGridCell(rowIdx, colIdx+colOffset),
 			Color:       ColorTransparent,
 			ColorBorder: cfg.Colors.Border,
 			SizeBorder:  BorderPx(cellBorder),
@@ -369,6 +377,7 @@ func tableFreezeLayout(
 		ID:        cfg.ID,
 		A11YRole:  AccessRoleGrid,
 		A11YCfg:   A11YCfg{A11YLabel: cfg.A11YLabel, A11YDescription: cfg.A11YDescription},
+		A11YGrid:  tableGridMeta(cfg, columnWidths, rh),
 		Color:     ColorTransparent,
 		Padding:   NoPadding,
 		Spacing:   NoSpacing,
@@ -388,6 +397,16 @@ func tableFreezeLayout(
 	tableWireFocus(&outerCfg, fw)
 	outerCfg.AmendLayout = tableJoinAmend(outerCfg.AmendLayout, flexAmend)
 	return Column(outerCfg)
+}
+
+// tableGridMeta returns the grid dimensions for the table's AccessRoleGrid
+// container, counting the leading row-header column when enabled.
+func tableGridMeta(cfg *TableCfg, columnWidths []float32, rh tableRowHeader) AccessGrid {
+	cols := len(columnWidths)
+	if rh.on {
+		cols++
+	}
+	return NewAccessGrid(len(cfg.Data), cols)
 }
 
 // tableCellSnap is the rule of a table cell: neighbours share the border line

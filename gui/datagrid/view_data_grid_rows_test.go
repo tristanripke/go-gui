@@ -82,7 +82,7 @@ func TestDataGridCellClipsOverflowingContent(t *testing.T) {
 			}
 
 			layout := gg.GenerateViewLayout(
-				dataGridRowView(dctx, cfg.Rows[0], 0, false),
+				dataGridRowView(dctx, cfg.Rows[0], 0, 1, false),
 				w,
 			)
 

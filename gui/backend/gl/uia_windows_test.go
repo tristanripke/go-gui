@@ -98,6 +98,8 @@ func TestUIAControlTypes(t *testing.T) {
 		{gui.AccessRoleRadioButton, uiaCtlRadioButton},
 		{gui.AccessRoleTabItem, uiaCtlTabItem},
 		{gui.AccessRoleHeading, uiaCtlText},
+		{gui.AccessRoleColumnHeader, uiaCtlHeaderItem},
+		{gui.AccessRoleRowHeader, uiaCtlHeaderItem},
 		{gui.AccessRoleNone, uiaCtlCustom},
 	}
 	for _, c := range cases {
@@ -106,7 +108,7 @@ func TestUIAControlTypes(t *testing.T) {
 		}
 	}
 	// Every role maps to a known control type; Custom only where meant.
-	for r := gui.AccessRoleButton; r <= gui.AccessRoleToggleButton; r++ {
+	for r := gui.AccessRoleButton; r <= gui.AccessRoleRowHeader; r++ {
 		if uiaControlType(r) == uiaCtlCustom && r != gui.AccessRoleGridCell {
 			t.Errorf("role %d falls through to Custom", r)
 		}
@@ -137,6 +139,12 @@ func TestUIAPatterns(t *testing.T) {
 		{gui.AccessRoleList, ifaceSelection, true},
 		{gui.AccessRoleRadioGroup, ifaceSelection, true},
 		{gui.AccessRoleCombobox, ifaceExpandCollapse, true},
+		{gui.AccessRoleGrid, ifaceGrid, true},
+		{gui.AccessRoleGrid, ifaceTable, true},
+		{gui.AccessRoleGridCell, ifaceGridItem, true},
+		{gui.AccessRoleGridCell, ifaceTableItem, true},
+		{gui.AccessRoleColumnHeader, ifaceGridItem, true},
+		{gui.AccessRoleRowHeader, ifaceGridItem, true},
 		{gui.AccessRoleStaticText, ifaceInvoke, false},
 	}
 	for _, c := range cases {

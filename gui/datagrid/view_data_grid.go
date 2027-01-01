@@ -371,6 +371,10 @@ func dataGridBuild(w *gg.Window, cfg DataGridCfg) gg.View {
 		resolvedCfg.pins = newDataGridPins(&resolvedCfg, columns, columnWidths, rowDeleteEnabled, scrollID, w)
 		totalWidth = dataGridRowWidth(&resolvedCfg, columns, columnWidths, rowDeleteEnabled)
 	}
+	headerRows := 0
+	if boolDefault(resolvedCfg.ShowHeader, true) {
+		headerRows = 1
+	}
 	dctx := dataGridCtx{
 		cfg:          &resolvedCfg,
 		columns:      columns,
@@ -380,6 +384,7 @@ func dataGridBuild(w *gg.Window, cfg DataGridCfg) gg.View {
 		scrollID:     scrollID,
 		editingRowID: editingRowID,
 		w:            w,
+		headerRows:   headerRows,
 
 		detailHeights: detailHeights,
 		geom:          geom,
@@ -391,8 +396,9 @@ func dataGridBuild(w *gg.Window, cfg DataGridCfg) gg.View {
 	headerView := dataGridHeaderRow(&resolvedCfg, columns, columnWidths, focusID,
 		hoveredColID, handleColID, resizingColID, focusedColID)
 	headerHeight := dataGridHeaderHeight(&resolvedCfg)
-	frozenTopViews, frozenTopDisplayRows := dataGridFrozenTopViews(dctx,
+	frozenTopViews, frozenTopDisplayRows, frozenDataRows := dataGridFrozenTopViews(dctx,
 		frozenTopIndices, rowDeleteEnabled)
+	dctx.frozenDataRows = frozenDataRows
 
 	// Visible range for virtualization.
 	firstVisible, lastVisible := 0, len(presentation.Rows)-1
@@ -435,11 +441,14 @@ func dataGridBuild(w *gg.Window, cfg DataGridCfg) gg.View {
 		pageIndex, pageCount, pageStart, pageEnd, presentation,
 		sourceState)
 
+	bodyDataRows := dataGridPresentationDataRowCount(&resolvedCfg, presentation)
+
 	return gg.Column(gg.ContainerCfg{
 		ID:        resolvedCfg.ID,
 		Focusable: !resolvedCfg.FocusDisabled,
 		A11YRole:  gg.AccessRoleGrid,
 		A11YCfg:   resolvedCfg.A11YCfg,
+		A11YGrid:  gg.NewAccessGrid(headerRows+frozenDataRows+bodyDataRows, len(columns)),
 		OnKeyDown: dataGridMakeOnKeydown(&resolvedCfg, columns, geom,
 			staticTop, gridHeight, scrollID, pageIndices, frozenTopIDs, presentation.DataToDisplay),
 		OnChar:      dataGridMakeOnChar(&resolvedCfg, columns),

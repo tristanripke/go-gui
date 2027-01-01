@@ -23,12 +23,19 @@ type A11yNode struct {
 	ParentIdx     int
 	ChildrenStart int
 	ChildrenCount int
+	RowCount      int
+	ColCount      int
+	RowIndex      int
+	ColIndex      int
+	RowSpan       int
+	ColSpan       int
 	X, Y, W, H    float32
 	ValueNum      float32
 	ValueMin      float32
 	ValueMax      float32
 	State         AccessState
 	Role          AccessRole
+	HasGrid       bool
 }
 
 type liveNode struct {
@@ -224,6 +231,7 @@ func a11yCollectDepth(
 	value := ""
 	description := ""
 	var valueNum, valueMin, valueMax float32
+	var grid AccessGrid
 	if s.a11Y != nil {
 		if s.a11Y.Label != "" {
 			label = s.a11Y.Label
@@ -233,6 +241,7 @@ func a11yCollectDepth(
 		valueNum = s.a11Y.ValueNum
 		valueMin = s.a11Y.ValueMin
 		valueMax = s.a11Y.ValueMax
+		grid = s.a11Y.Grid
 	}
 	if label == "" {
 		label = shapeA11yLabel(s)
@@ -262,7 +271,7 @@ func a11yCollectDepth(
 		}
 	}
 
-	*nodes = append(*nodes, A11yNode{
+	node := A11yNode{
 		Role:        s.A11YRole,
 		State:       state,
 		Label:       label,
@@ -276,7 +285,17 @@ func a11yCollectDepth(
 		ValueMin:    valueMin,
 		ValueMax:    valueMax,
 		ParentIdx:   parentIdx,
-	})
+	}
+	if grid.IsSet() {
+		node.HasGrid = true
+		node.RowCount = max(grid.RowCount, 0)
+		node.ColCount = max(grid.ColCount, 0)
+		node.RowIndex = max(grid.Row, 0)
+		node.ColIndex = max(grid.Col, 0)
+		node.RowSpan = max(grid.RowSpan, 1)
+		node.ColSpan = max(grid.ColSpan, 1)
+	}
+	*nodes = append(*nodes, node)
 
 	if focusID != "" && s.Focusable && s.idKey() == focusID {
 		focusedIdx = nodeIdx

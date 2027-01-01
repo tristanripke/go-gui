@@ -454,6 +454,8 @@ func initUIAVtbls() {
 			})
 		}),
 	)
+
+	initUIAGridVtbls(vtbl, alive, withNode)
 }
 
 // supports reports whether QueryInterface hands out an interface. It is

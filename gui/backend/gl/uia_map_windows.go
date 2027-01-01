@@ -40,6 +40,7 @@ const (
 	uiaCtlGroup       int32 = 50026
 	uiaCtlDataGrid    int32 = 50028
 	uiaCtlPane        int32 = 50033
+	uiaCtlHeaderItem  int32 = 50035
 	uiaCtlSeparator   int32 = 50038
 )
 
@@ -56,6 +57,10 @@ const (
 	ifaceRangeValue
 	ifaceValue
 	ifaceExpandCollapse
+	ifaceGrid
+	ifaceGridItem
+	ifaceTable
+	ifaceTableItem
 	uiaIfaces
 )
 
@@ -81,6 +86,8 @@ func uiaControlType(r gui.AccessRole) int32 {
 		return uiaCtlDataGrid
 	case gui.AccessRoleGridCell:
 		return uiaCtlCustom
+	case gui.AccessRoleColumnHeader, gui.AccessRoleRowHeader:
+		return uiaCtlHeaderItem
 	case gui.AccessRoleGroup, gui.AccessRoleRadioGroup:
 		return uiaCtlGroup
 	case gui.AccessRoleHeading, gui.AccessRoleStaticText:
@@ -139,6 +146,10 @@ func uiaLocalizedType(r gui.AccessRole) string {
 		return "radio group"
 	case gui.AccessRoleGridCell:
 		return "cell"
+	case gui.AccessRoleColumnHeader:
+		return "column header"
+	case gui.AccessRoleRowHeader:
+		return "row header"
 	case gui.AccessRoleColorWell:
 		return "color well"
 	case gui.AccessRoleDateField:
@@ -192,6 +203,22 @@ func uiaSupports(r gui.AccessRole, iface int) bool {
 	case ifaceExpandCollapse:
 		return r == gui.AccessRoleCombobox || r == gui.AccessRoleDisclosure ||
 			r == gui.AccessRoleTreeItem
+	case ifaceGrid, ifaceTable, ifaceGridItem, ifaceTableItem:
+		return uiaSupportsGrid(r, iface)
+	}
+	return false
+}
+
+func uiaSupportsGrid(r gui.AccessRole, iface int) bool {
+	switch iface {
+	case ifaceGrid, ifaceTable:
+		return r == gui.AccessRoleGrid
+	case ifaceGridItem:
+		return r == gui.AccessRoleGridCell ||
+			r == gui.AccessRoleColumnHeader ||
+			r == gui.AccessRoleRowHeader
+	case ifaceTableItem:
+		return r == gui.AccessRoleGridCell
 	}
 	return false
 }
@@ -311,12 +338,12 @@ func fillInt32(s []int32, n int) []int32 {
 func uiaNamedByContent(r gui.AccessRole) bool {
 	switch r {
 	case gui.AccessRoleButton, gui.AccessRoleCheckbox,
-		gui.AccessRoleDisclosure, gui.AccessRoleGridCell,
-		gui.AccessRoleHeading, gui.AccessRoleLink,
+		gui.AccessRoleColumnHeader, gui.AccessRoleDisclosure,
+		gui.AccessRoleGridCell, gui.AccessRoleHeading, gui.AccessRoleLink,
 		gui.AccessRoleListItem, gui.AccessRoleMenuItem,
-		gui.AccessRoleRadioButton, gui.AccessRoleSwitchToggle,
-		gui.AccessRoleTabItem, gui.AccessRoleTreeItem,
-		gui.AccessRoleToggleButton:
+		gui.AccessRoleRadioButton, gui.AccessRoleRowHeader,
+		gui.AccessRoleSwitchToggle, gui.AccessRoleTabItem,
+		gui.AccessRoleTreeItem, gui.AccessRoleToggleButton:
 		return true
 	}
 	return false

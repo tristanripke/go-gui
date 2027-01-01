@@ -49,6 +49,7 @@ type a11yElem struct {
 	// toggle says the element was last written as a toggle button,
 	// whose checked bit is aria-pressed and not aria-checked.
 	toggle bool
+	grid   a11yGridAttrs
 }
 
 // ariaRole maps AccessRole to ARIA role strings.
@@ -90,6 +91,8 @@ var ariaRole = [...]string{
 	gui.AccessRoleTreeItem:     "treeitem",
 	// A toggle button is a button with aria-pressed (applyAttrs).
 	gui.AccessRoleToggleButton: "button",
+	gui.AccessRoleColumnHeader: "columnheader",
+	gui.AccessRoleRowHeader:    "rowheader",
 }
 
 func (a *a11yState) init(doc js.Value, callback func(action, index int)) {
@@ -234,6 +237,7 @@ func (a *a11yState) applyAttrs(i int, e *a11yElem, node *gui.A11yNode) {
 	}
 
 	applyStateAttrs(el, e, node, first)
+	applyGridAttrs(el, e, node)
 
 	// Click handler for actionable roles.
 	want := a.actionCb != nil && isActionable(node.Role)
@@ -306,6 +310,15 @@ func applyPressedAttr(el js.Value, e *a11yElem, node *gui.A11yNode, first, toggl
 	} else if toggle && (node.State ^ e.state).Has(gui.AccessStateChecked) {
 		el.Call("setAttribute", "aria-pressed", boolAttr(pressed))
 	}
+}
+
+func applyGridAttrs(el js.Value, e *a11yElem, node *gui.A11yNode) {
+	next := desiredGridAttrs(node)
+	syncGridAttrs(e.grid, next,
+		func(attr, val string) { el.Call("setAttribute", attr, val) },
+		func(attr string) { el.Call("removeAttribute", attr) },
+	)
+	e.grid = next
 }
 
 // a11yStateAttrs maps the boolean state flags to their ARIA attribute.

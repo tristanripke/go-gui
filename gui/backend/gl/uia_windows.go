@@ -50,6 +50,7 @@ var (
 	pSysFreeString         = oleaut32.NewProc("SysFreeString")
 	pSafeArrayCreateVector = oleaut32.NewProc("SafeArrayCreateVector")
 	pSafeArrayPutElement   = oleaut32.NewProc("SafeArrayPutElement")
+	pSafeArrayDestroy      = oleaut32.NewProc("SafeArrayDestroy")
 
 	pNotifyWinEvent = user32.NewProc("NotifyWinEvent")
 )
@@ -125,7 +126,11 @@ var uiaPatternIfaces = map[uintptr]int{
 	10002: ifaceValue,
 	10003: ifaceRangeValue,
 	10005: ifaceExpandCollapse,
+	10006: ifaceGrid,
+	10007: ifaceGridItem,
 	10010: ifaceSelectionItem,
+	10012: ifaceTable,
+	10013: ifaceTableItem,
 	10015: ifaceToggle,
 }
 
@@ -142,6 +147,10 @@ var (
 		ifaceRangeValue:     mustGUID("{36dc7aef-33e6-4691-afe1-2be7274b3d33}"),
 		ifaceValue:          mustGUID("{c7935180-6fb3-4201-b174-7df73adbf64a}"),
 		ifaceExpandCollapse: mustGUID("{d847d3a5-cab0-4a98-8c32-ecb45c59ad24}"),
+		ifaceGrid:           mustGUID("{b17d6187-0907-464b-a168-0ef17a1572b1}"),
+		ifaceGridItem:       mustGUID("{d02541f1-fb81-4d64-8ae7-f40b29f0694f}"),
+		ifaceTable:          mustGUID("{9c860395-97b3-490a-b52a-858cc22af166}"),
+		ifaceTableItem:      mustGUID("{b9734fa6-771f-4d78-9c90-2517999349cd}"),
 	}
 )
 

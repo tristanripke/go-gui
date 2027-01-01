@@ -27,6 +27,10 @@ type dataGridCtx struct {
 	// rowWidth is the widest a data row gets: the width of its cells.
 	// 0 (no limit) in a hand-built dctx (tests).
 	rowWidth float32
+	// headerRows is 1 when the column header row is visible, 0 when hidden.
+	headerRows int
+	// frozenDataRows is the number of pinned top data rows above the scroll body.
+	frozenDataRows int
 	// rowClick is what every row's OnClick shares this frame. Nil
 	// in a hand-built dctx (tests); dataGridRowView then makes one.
 	rowClick *dataGridRowClickCtx

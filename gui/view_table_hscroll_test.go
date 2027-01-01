@@ -53,7 +53,7 @@ func hscrollParts(t *testing.T, w *Window, l *Layout) (table, headRow, body, bod
 func hscrollCells(row *Layout) []*Layout {
 	var cells []*Layout
 	for i := range row.Children {
-		if row.Children[i].Shape.A11YRole == AccessRoleGridCell {
+		if isGridCellRole(row.Children[i].Shape.A11YRole) {
 			cells = append(cells, &row.Children[i])
 		}
 	}

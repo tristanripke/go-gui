@@ -159,6 +159,12 @@ func (o obj) interfaces() []string {
 	if hasValue(role) {
 		list = append(list, ifaceValue)
 	}
+	if role == gui.AccessRoleGrid {
+		list = append(list, ifaceTable)
+	}
+	if isTableItemRole(role) {
+		list = append(list, ifaceTableCell)
+	}
 	return list
 }
 
@@ -413,6 +419,13 @@ var propNames = map[string][]string{
 		"version", "MinimumValue", "MaximumValue", "MinimumIncrement",
 		"CurrentValue", "Text",
 	},
+	ifaceTable: {
+		"version", "NRows", "NColumns", "NSelectedRows", "NSelectedColumns",
+		"Caption", "Summary",
+	},
+	ifaceTableCell: {
+		"version", "ColumnSpan", "Position", "RowSpan", "Table",
+	},
 	ifaceApplication: {
 		"ToolkitName", "Version", "ToolkitVersion", "AtspiVersion",
 		"InterfaceVersion", "Id",
@@ -474,6 +487,10 @@ func (p properties) property(iface, name string) (any, bool) {
 			return "", true
 		}
 		return float64(0), true // MinimumIncrement is unspecified.
+	case ifaceTable:
+		return b.tableProperty(p.id, name)
+	case ifaceTableCell:
+		return b.tableCellProperty(p.id, name)
 	}
 	return nil, false
 }
@@ -551,6 +568,12 @@ func (b *Bridge) export(conn *dbus.Conn, id int) {
 		if hasValue(role) {
 			handlers[ifaceValue] = value{o}
 		}
+		if role == gui.AccessRoleGrid {
+			handlers[ifaceTable] = tableObj{o}
+		}
+		if isTableItemRole(role) {
+			handlers[ifaceTableCell] = tableCellObj{o}
+		}
 	}
 
 	intro := introspect.Node{
@@ -585,9 +608,12 @@ func propertyData(iface string) []introspect.Property {
 		switch name {
 		case "version", "InterfaceVersion":
 			sig = "u"
-		case "Parent":
+		case "Parent", "Caption", "Summary", "Table":
 			sig = "(so)"
-		case "ChildCount", "NActions":
+		case "Position":
+			sig = "(ii)"
+		case "ChildCount", "NActions", "NRows", "NColumns",
+			"NSelectedRows", "NSelectedColumns", "RowSpan", "ColumnSpan":
 			sig = "i"
 		case "Id":
 			sig, access = "i", "readwrite"

@@ -30,6 +30,8 @@ const (
 	ifaceComponent   = "org.a11y.atspi.Component"
 	ifaceAction      = "org.a11y.atspi.Action"
 	ifaceValue       = "org.a11y.atspi.Value"
+	ifaceTable       = "org.a11y.atspi.Table"
+	ifaceTableCell   = "org.a11y.atspi.TableCell"
 	ifaceApplication = "org.a11y.atspi.Application"
 	ifaceEventObject = "org.a11y.atspi.Event.Object"
 	ifaceEventWindow = "org.a11y.atspi.Event.Window"

@@ -36,8 +36,8 @@ func TestAtspiRoleNumbers(t *testing.T) {
 		gui.AccessRoleButton: 43, gui.AccessRoleCheckbox: 7,
 		gui.AccessRoleColorWell: 9, gui.AccessRoleCombobox: 11,
 		gui.AccessRoleDateField: 12, gui.AccessRoleDialog: 16,
-		gui.AccessRoleDisclosure: 62, gui.AccessRoleGrid: 39,
-		gui.AccessRoleGridCell: 39, gui.AccessRoleGroup: 39,
+		gui.AccessRoleDisclosure: 62, gui.AccessRoleGrid: 55,
+		gui.AccessRoleGridCell: 56, gui.AccessRoleGroup: 39,
 		gui.AccessRoleHeading: 83, gui.AccessRoleImage: 27,
 		gui.AccessRoleLink: 88, gui.AccessRoleList: 31,
 		gui.AccessRoleListItem: 32, gui.AccessRoleMenu: 33,
@@ -51,6 +51,7 @@ func TestAtspiRoleNumbers(t *testing.T) {
 		gui.AccessRoleTextArea: 79, gui.AccessRoleToolbar: 63,
 		gui.AccessRoleTree: 65, gui.AccessRoleTreeItem: 91,
 		gui.AccessRoleToggleButton: 62,
+		gui.AccessRoleColumnHeader: 57, gui.AccessRoleRowHeader: 58,
 	}
 	for r := range atspiRole {
 		if got := atspiRole[r]; got != want[gui.AccessRole(r)] {

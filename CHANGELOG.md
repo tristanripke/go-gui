@@ -10,6 +10,18 @@ and this project adheres to
 
 ### Added
 
+- **Grid and table accessibility roles and native screen-reader patterns.**
+  Added `AccessRoleColumnHeader`, `AccessRoleRowHeader`, and `AccessGrid`
+  (`ContainerCfg.A11YGrid`, `NewAccessGrid`, `NewAccessGridCell`,
+  `NewAccessGridCellSpan`) for spreadsheet and data-grid accessibility, and
+  wired `Table` and `datagrid.DataGrid` to emit grid dimensions, header roles,
+  and cell coordinates automatically. Windows UIA now implements
+  `IGridProvider`, `IGridItemProvider`, `ITableProvider`, and
+  `ITableItemProvider`; Linux AT-SPI2 maps table, cell, and header roles and
+  exports `org.a11y.atspi.Table` and `org.a11y.atspi.TableCell`; macOS AppKit AX
+  exposes cell row/column index ranges and header elements; and Web emits ARIA
+  `columnheader`/`rowheader` roles and
+  `aria-rowcount`/`aria-colcount`/`aria-rowindex`/`aria-colindex` attributes.
 - **An app can read the reduced-motion setting (#1724).**
   `Window.PrefersReducedMotion` reports whether the system asks for reduced
   motion, so an app can skip or shorten its own animations. It is false with no

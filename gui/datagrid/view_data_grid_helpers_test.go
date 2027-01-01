@@ -566,9 +566,9 @@ func TestFrozenTopDisplayRowCountIncludesDetailRows(t *testing.T) {
 		t.Fatalf("got %d, want 3", got)
 	}
 	// The count must match what dataGridFrozenTopViews emits.
-	_, want := dataGridFrozenTopViews(dataGridCtx{cfg: cfg}, []int{0, 1, 7}, false)
-	if want != 3 {
-		t.Fatalf("dataGridFrozenTopViews rows: got %d, want 3", want)
+	_, want, dataRows := dataGridFrozenTopViews(dataGridCtx{cfg: cfg}, []int{0, 1, 7}, false)
+	if want != 3 || dataRows != 2 {
+		t.Fatalf("dataGridFrozenTopViews rows: got display=%d data=%d, want 3/2", want, dataRows)
 	}
 }
 

@@ -32,6 +32,10 @@ const (
 	roleScrollPane  uint32 = 49 // ATSPI_ROLE_SCROLL_PANE
 	roleSeparator   uint32 = 50 // ATSPI_ROLE_SEPARATOR
 	roleSlider      uint32 = 51 // ATSPI_ROLE_SLIDER
+	roleTable       uint32 = 55 // ATSPI_ROLE_TABLE
+	roleTableCell   uint32 = 56 // ATSPI_ROLE_TABLE_CELL
+	roleTableColHdr uint32 = 57 // ATSPI_ROLE_TABLE_COLUMN_HEADER
+	roleTableRowHdr uint32 = 58 // ATSPI_ROLE_TABLE_ROW_HEADER
 	roleSwitchTgl   uint32 = 62 // ATSPI_ROLE_TOGGLE_BUTTON
 	roleToggleBtn   uint32 = 62 // ATSPI_ROLE_TOGGLE_BUTTON
 	roleToolbar     uint32 = 63 // ATSPI_ROLE_TOOL_BAR
@@ -45,11 +49,11 @@ const (
 )
 
 // atspiRole maps AccessRole to AT-SPI2 role uint32.
-var atspiRole [gui.AccessRoleToggleButton + 1]uint32
+var atspiRole [gui.AccessRoleRowHeader + 1]uint32
 
 // atspiRoleName maps AccessRole to AT-SPI2 role name strings
 // used by screen readers.
-var atspiRoleName [gui.AccessRoleToggleButton + 1]string
+var atspiRoleName [gui.AccessRoleRowHeader + 1]string
 
 func init() {
 	atspiRole[gui.AccessRoleNone] = roleInvalid
@@ -60,8 +64,8 @@ func init() {
 	atspiRole[gui.AccessRoleDateField] = roleDateEditor
 	atspiRole[gui.AccessRoleDialog] = roleDialog
 	atspiRole[gui.AccessRoleDisclosure] = roleToggleBtn
-	atspiRole[gui.AccessRoleGrid] = rolePanel
-	atspiRole[gui.AccessRoleGridCell] = rolePanel
+	atspiRole[gui.AccessRoleGrid] = roleTable
+	atspiRole[gui.AccessRoleGridCell] = roleTableCell
 	atspiRole[gui.AccessRoleGroup] = rolePanel
 	atspiRole[gui.AccessRoleHeading] = roleHeading
 	atspiRole[gui.AccessRoleImage] = roleImage
@@ -90,6 +94,8 @@ func init() {
 	// ROLE_TOGGLE_BUTTON with CHECKED, which Orca reads as "pressed"
 	// (#1483). The constant's name predates the toggle-button role.
 	atspiRole[gui.AccessRoleToggleButton] = roleSwitchTgl
+	atspiRole[gui.AccessRoleColumnHeader] = roleTableColHdr
+	atspiRole[gui.AccessRoleRowHeader] = roleTableRowHdr
 
 	atspiRoleName[gui.AccessRoleNone] = "unknown"
 	atspiRoleName[gui.AccessRoleButton] = "button"
@@ -99,8 +105,8 @@ func init() {
 	atspiRoleName[gui.AccessRoleDateField] = "date editor"
 	atspiRoleName[gui.AccessRoleDialog] = "dialog"
 	atspiRoleName[gui.AccessRoleDisclosure] = "toggle button"
-	atspiRoleName[gui.AccessRoleGrid] = "panel"
-	atspiRoleName[gui.AccessRoleGridCell] = "panel"
+	atspiRoleName[gui.AccessRoleGrid] = "table"
+	atspiRoleName[gui.AccessRoleGridCell] = "table cell"
 	atspiRoleName[gui.AccessRoleGroup] = "panel"
 	atspiRoleName[gui.AccessRoleHeading] = "heading"
 	atspiRoleName[gui.AccessRoleImage] = "image"
@@ -127,4 +133,6 @@ func init() {
 	atspiRoleName[gui.AccessRoleTree] = "tree"
 	atspiRoleName[gui.AccessRoleTreeItem] = "tree item"
 	atspiRoleName[gui.AccessRoleToggleButton] = "toggle button"
+	atspiRoleName[gui.AccessRoleColumnHeader] = "table column header"
+	atspiRoleName[gui.AccessRoleRowHeader] = "table row header"
 }

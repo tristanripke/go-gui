@@ -457,6 +457,10 @@ const (
 	// ROLE_TOGGLE_BUTTON on Linux. Appended, so the values before it do
 	// not move.
 	AccessRoleToggleButton
+	// exportaudit:keep — grid/table header accessibility roles
+	AccessRoleColumnHeader
+	// exportaudit:keep — grid/table header accessibility roles
+	AccessRoleRowHeader
 )
 
 // AccessState is a bitmask of dynamic accessibility states.
@@ -685,6 +689,7 @@ type accessInfo struct {
 	ValueNum    float32
 	ValueMin    float32
 	ValueMax    float32
+	Grid        AccessGrid
 }
 
 // hasEvents returns true if eventHandlers is allocated.
