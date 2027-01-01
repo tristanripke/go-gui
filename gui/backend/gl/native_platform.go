@@ -36,27 +36,27 @@ func (n *nativePlatform) OpenURI(uri string) error {
 // --- Dialogs ---
 
 func (n *nativePlatform) ShowOpenDialog(title, startDir string, extensions []string, allowMultiple bool) gui.PlatformDialogResult {
-	return nativehost.ShowOpenDialog(title, startDir, extensions, allowMultiple)
+	return n.dialogs().ShowOpenDialog(title, startDir, extensions, allowMultiple)
 }
 
 func (n *nativePlatform) ShowSaveDialog(title, startDir, defaultName, defaultExt string, extensions []string, confirmOverwrite bool) gui.PlatformDialogResult {
-	return nativehost.ShowSaveDialog(title, startDir, defaultName, defaultExt, extensions, confirmOverwrite)
+	return n.dialogs().ShowSaveDialog(title, startDir, defaultName, defaultExt, extensions, confirmOverwrite)
 }
 
 func (n *nativePlatform) ShowFolderDialog(title, startDir string) gui.PlatformDialogResult {
-	return nativehost.ShowFolderDialog(title, startDir)
+	return n.dialogs().ShowFolderDialog(title, startDir)
 }
 
 func (n *nativePlatform) ShowMessageDialog(title, body string, level gui.NativeAlertLevel) gui.NativeAlertResult {
-	return nativehost.ShowMessageDialog(title, body, level)
+	return n.dialogs().ShowMessageDialog(title, body, level)
 }
 
 func (n *nativePlatform) ShowConfirmDialog(title, body string, level gui.NativeAlertLevel) gui.NativeAlertResult {
-	return nativehost.ShowConfirmDialog(title, body, level)
+	return n.dialogs().ShowConfirmDialog(title, body, level)
 }
 
 func (n *nativePlatform) ShowSaveDiscardDialog(title, body string, level gui.NativeAlertLevel) gui.NativeAlertResult {
-	return nativehost.ShowSaveDiscardDialog(title, body, level)
+	return n.dialogs().ShowSaveDiscardDialog(title, body, level)
 }
 
 // --- Notification ---

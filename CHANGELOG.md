@@ -10,6 +10,11 @@ and this project adheres to
 
 ### Added
 
+- **Parented Windows file, folder, and alert dialogs.** Native open, save,
+  folder, and `MessageBoxW` alert dialogs on Windows now pass the owning
+  window's `HWND` when the window is visible, restored, and enabled, so dialogs
+  open on the owning monitor and stay above `AlwaysOnTop` windows without
+  trapping modal prompts behind hidden or minimized owners.
 - **An app can read the reduced-motion setting (#1724).**
   `Window.PrefersReducedMotion` reports whether the system asks for reduced
   motion, so an app can skip or shorten its own animations. It is false with no
