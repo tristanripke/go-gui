@@ -610,10 +610,7 @@ func offsetFromMouseX(layout *Layout, mouseX float32, scrollID string, w *Window
 	// The viewport starts after the left padding, which is Padding.Right
 	// under RTL (clipContentBoxIn). Measuring from Padding.Left there put
 	// every press off by the width of the vertical bar's gutter.
-	start := sb.Shape.PaddingLeft()
-	if effectiveTextDir(sb.Shape) == TextDirRTL {
-		start = sb.Shape.Padding.Right + sb.Shape.SizeBorder
-	}
+	start := sb.Shape.physicalPaddingLeft()
 	percent := (mouseX - (sb.Shape.X + start)) / viewW
 	if !f32IsFinite(percent) {
 		return

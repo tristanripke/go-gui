@@ -163,6 +163,7 @@ func TestInspectorInjectWireframeRTLAsymmetricPadding(t *testing.T) {
 		Shape: &Shape{},
 		Children: []Layout{{
 			Shape: &Shape{
+				Axis:       axisTopToBottom,
 				X:          10,
 				Y:          20,
 				Width:      100,

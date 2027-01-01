@@ -23,6 +23,7 @@ type Shape struct {
 	bc      *shapeButtonColors // button hover/focus colors
 	svgOpts *SvgParseOpts      // per-render SVG parse overrides
 	xf      *shapeTransform    // visual transform (ContainerCfg.Transform)
+	tab     *tabOverflowState  // TabBar strip overflow state; nil for all others
 
 	// ID is a user-assigned string identifier. Used for event routing,
 	// form field lookup, and debugging. Optional but recommended for
@@ -227,18 +228,10 @@ type Shape struct {
 	// The owner places it in AmendLayout. Set by a slider Look for its
 	// Fill and Handle parts (#664).
 	outOfFlow bool
-	// fillOutOfFlow, with outOfFlow, gives a Fill shape its parent's
-	// whole content box on the main axis too, so it covers the parent
-	// (fillOutOfFlowMain). Set by FlipPanel on its back face (#1020).
-	// A slider Look part does not set it: it keeps its fit size.
-	fillOutOfFlow bool
-	// overflowToAlign makes a child wider than this container follow
-	// the container's resolved HAlign: a right-aligned one is pinned at
-	// the right edge and sticks out past the left, a centered one sticks
-	// out on both sides. Without it an over-wide child is pinned at the
-	// start edge (childCrossAxisHAlign). Set by a PanelSideEnd SidePanel,
-	// so its content stays at the outer edge while it slides (#1513).
-	overflowToAlign bool
+	// layoutFlags packs internal layout-only bools (fillOutOfFlow,
+	// overflowToAlign) so Shape stays within its 320-byte size class
+	// (TestShapeFitsSizeClass).
+	layoutFlags shapeLayoutFlags
 
 	// Hero marks this element for hero transition animations. A hero
 	// present both when NewHeroTransition is registered and after the
@@ -263,10 +256,8 @@ type Shape struct {
 	// rigid marks a turned node whose frame is sized and swapped
 	// (layoutRotationSwap). The sizing passes treat it as a leaf of the size it
 	// has: they do not go into it, and no pass deals it space.
-	rigid bool
-	// tab selects layoutTabOverflow for a TabBar strip; nil for all others.
-	// A pointer, so that Shape stays in its size class.
-	tab *tabOverflowState
+	rigid       bool
+	borderSides BorderSides // zero = all four sides (#1709)
 
 	// snapAsRule is ContainerCfg.SnapAsRule.
 	snapAsRule SnapRule
@@ -326,6 +317,14 @@ type Shape struct {
 	// the same parent trigger cross-axis fill.
 	siblingSumW, siblingSumH float32
 }
+
+// shapeLayoutFlags packs internal layout-only boolean flags on Shape.
+type shapeLayoutFlags uint8
+
+const (
+	shapeFlagFillOutOfFlow shapeLayoutFlags = 1 << iota
+	shapeFlagOverflowToAlign
+)
 
 // NewShape returns a Shape with default field values.
 func newShape() *Shape {
@@ -753,24 +752,24 @@ func (s *Shape) PointInShape(x, y float32) bool {
 		x < (sc.X+sc.Width) && y < (sc.Y+sc.Height)
 }
 
-// PaddingLeft returns effective left padding (padding + border).
+// PaddingLeft returns effective left padding (padding + leading border).
 func (s *Shape) PaddingLeft() float32 {
-	return s.Padding.Left + s.SizeBorder
+	return s.Padding.Left + s.borderLeading()
 }
 
-// PaddingTop returns effective top padding (padding + border).
+// PaddingTop returns effective top padding (padding + top border).
 func (s *Shape) PaddingTop() float32 {
-	return s.Padding.Top + s.SizeBorder
+	return s.Padding.Top + s.borderTop()
 }
 
 // paddingWidth returns total horizontal padding.
 func (s *Shape) paddingWidth() float32 {
-	return s.Padding.Width() + (s.SizeBorder * 2)
+	return s.Padding.Width() + s.borderLeading() + s.borderTrailing()
 }
 
 // paddingHeight returns total vertical padding.
 func (s *Shape) paddingHeight() float32 {
-	return s.Padding.Height() + (s.SizeBorder * 2)
+	return s.Padding.Height() + s.borderTop() + s.borderBottom()
 }
 
 // a11yLabel returns label if set, otherwise falls back to text.

@@ -92,7 +92,7 @@ func layoutChildStartPos(
 		// its scroll offset does (scrollMirrorsX), so it takes the LTR
 		// start below (#1358).
 		x = layout.Shape.X + layout.Shape.Padding.Right +
-			layout.Shape.SizeBorder
+			layout.Shape.borderTrailing()
 	} else {
 		x = layout.Shape.X + layout.Shape.PaddingLeft() -
 			scrollWindowInset(layout.Shape)
@@ -251,7 +251,7 @@ func childCrossAxisHAlign(
 ) (xAlign float32) {
 	remaining := layoutW - child.Shape.Width -
 		parent.paddingWidth()
-	if remaining < 0 && parent.overflowToAlign {
+	if remaining < 0 && parent.layoutFlags&shapeFlagOverflowToAlign != 0 {
 		switch hAlign {
 		case HAlignLeft:
 			return 0

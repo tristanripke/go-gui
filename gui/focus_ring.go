@@ -184,6 +184,7 @@ func focusRingBorderAmend(
 		}
 		shape.SizeBorder = width
 		shape.ColorBorder = color
+		shape.borderSides = 0 // Focus ring draws all four sides (#1709 Rule 5).
 	}
 }
 

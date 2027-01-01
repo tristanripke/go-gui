@@ -214,12 +214,7 @@ func inspectorInjectWireframe(w *Window) {
 	if shape.Padding.IsNone() && shape.SizeBorder == 0 {
 		return
 	}
-	var padX float32
-	if effectiveTextDir(shape) == TextDirRTL {
-		padX = shape.Padding.Right + shape.SizeBorder
-	} else {
-		padX = shape.PaddingLeft()
-	}
+	padX := shape.physicalPaddingLeft()
 	emitRenderer(RenderCmd{
 		Kind:      RenderStrokeRect,
 		X:         shape.X + padX,

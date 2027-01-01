@@ -181,7 +181,7 @@ func (v flipPanelView) GenerateLayout(w *Window) Layout {
 	}
 	back, front := &layout.Children[0], &layout.Children[1]
 	back.Shape.outOfFlow = true
-	back.Shape.fillOutOfFlow = true
+	back.Shape.layoutFlags |= shapeFlagFillOutOfFlow
 	hidden := back
 	if c.Flipped {
 		hidden = front

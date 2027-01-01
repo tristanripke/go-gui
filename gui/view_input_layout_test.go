@@ -439,7 +439,11 @@ func TestInputDragViewportEdgesRTL(t *testing.T) {
 	// Padding.Right has exactly this asymmetry.
 	mkShape := func(dir TextDirection) *Shape {
 		return &Shape{
-			X: 10, Y: 20, Width: 200, Height: 100,
+			Axis:       axisLeftToRight,
+			X:          10,
+			Y:          20,
+			Width:      200,
+			Height:     100,
 			Padding:    NewPadding(5, 20, 5, 4),
 			SizeBorder: 2,
 			TextDir:    dir,

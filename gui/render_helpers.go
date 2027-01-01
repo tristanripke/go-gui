@@ -134,10 +134,10 @@ func resolveClipRadius(parentRadius float32, shape *Shape) float32 {
 	if !f32IsFinite(baseRadius) || baseRadius <= 0 {
 		return parentRadius
 	}
-	leftInset := shape.Padding.Left + shape.SizeBorder
-	rightInset := shape.Padding.Right + shape.SizeBorder
-	topInset := shape.Padding.Top + shape.SizeBorder
-	bottomInset := shape.Padding.Bottom + shape.SizeBorder
+	leftInset := shape.Padding.Left + shape.borderLeading()
+	rightInset := shape.Padding.Right + shape.borderTrailing()
+	topInset := shape.Padding.Top + shape.borderTop()
+	bottomInset := shape.Padding.Bottom + shape.borderBottom()
 	// The rounded corner is the body's, inside a group-box title's band
 	// (containerBody), and the padding on that side counts the band too.
 	if band := groupTitleBand(shape); band > 0 {
@@ -236,12 +236,7 @@ func clipContentBox(shape *Shape) drawClip {
 // clipContentBoxIn is clipContentBox with the shape's own clip given as
 // bound, for the render walk inside a transform (renderShapeClip).
 func clipContentBoxIn(shape *Shape, bound drawClip) drawClip {
-	var padX float32
-	if effectiveTextDir(shape) == TextDirRTL {
-		padX = shape.Padding.Right + shape.SizeBorder
-	} else {
-		padX = shape.PaddingLeft()
-	}
+	padX := shape.physicalPaddingLeft()
 	content := drawClip{
 		X:      shape.X + padX,
 		Y:      shape.Y + shape.PaddingTop(),

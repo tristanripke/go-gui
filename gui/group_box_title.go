@@ -121,7 +121,10 @@ func addGroupBoxTitle(title string, corner TitleCorner,
 	half := lineHeight / 2
 	shape.fx.titleBand = half
 	shape.fx.titleCorner = corner
-	sb := shape.SizeBorder
+	sb := shape.borderTop()
+	if corner.isBottom() {
+		sb = shape.borderBottom()
+	}
 	if !f32IsFinite(sb) || sb < 0 {
 		sb = 0
 	}
@@ -278,7 +281,11 @@ func groupTitleEraser(layout *Layout, x, width float32, w *Window) (drawClip, Co
 	if bg := s.fx.titleBG; bg.IsSet() {
 		return r, bg, bg.A > 0
 	}
-	if !(s.SizeBorder > 0) ||
+	edgeBorder := s.borderTop()
+	if s.fx.titleCorner.isBottom() {
+		edgeBorder = s.borderBottom()
+	}
+	if !(edgeBorder > 0) ||
 		(s.ColorBorder.A == 0 && s.fx.BorderGradient == nil) {
 		return r, Color{}, false
 	}
@@ -286,9 +293,9 @@ func groupTitleEraser(layout *Layout, x, width float32, w *Window) (drawClip, Co
 	var top, bottom float32
 	if s.fx.titleCorner.isBottom() {
 		top = max(text.Y, body.Y)
-		bottom = min(body.Y+body.Height+s.SizeBorder/2, s.Y+s.Height)
+		bottom = min(body.Y+body.Height+edgeBorder/2, s.Y+s.Height)
 	} else {
-		top = max(body.Y-s.SizeBorder/2, s.Y)
+		top = max(body.Y-edgeBorder/2, s.Y)
 		bottom = min(text.Y+text.Height, body.Y+body.Height)
 	}
 	r.Y, r.Height = top, bottom-top

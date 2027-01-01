@@ -54,7 +54,7 @@ func revealTab(stripID, tabID string) func(EventCtx) {
 			return
 		}
 		seen.Set(stripID, key)
-		left := strip.Shape.X + strip.Shape.Padding.Left + strip.Shape.SizeBorder
+		left := strip.Shape.X + strip.Shape.physicalPaddingLeft()
 		right := left + strip.Shape.Width - strip.Shape.paddingWidth()
 		var shift float32 // how far the content must move to the right
 		if tab.Shape.X < left {

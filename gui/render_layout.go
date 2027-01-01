@@ -150,21 +150,15 @@ func renderLayoutChildren(layout *Layout, bgColor Color, clip drawClip, w *Windo
 		// A non-finite border draws nothing (renderContainer skips it), so
 		// it insets nothing. max(0, NaN) is NaN, which would make every
 		// stencil field NaN and the render guard would drop the mask.
-		sb := layout.Shape.SizeBorder
-		if !f32IsFinite(sb) {
-			sb = 0
-		}
-		sb = max(0, sb)
-		// The body, not the bounds: a group-box title's band sits
-		// outside the border (containerBody). A Circle masks to its
-		// circle.
+		bL, bR, bT, bB := layout.Shape.physicalBorderInsets()
 		body, radius := contentMask(layout.Shape)
+		innerR := max(0, radius-max(max(bL, bR), max(bT, bB)))
 		stencil := RenderCmd{
-			X:      body.X + sb,
-			Y:      body.Y + sb,
-			W:      max(0, body.Width-2*sb),
-			H:      max(0, body.Height-2*sb),
-			Radius: max(0, radius-sb),
+			X:      body.X + bL,
+			Y:      body.Y + bT,
+			W:      max(0, body.Width-bL-bR),
+			H:      max(0, body.Height-bT-bB),
+			Radius: innerR,
 		}
 		if stencilled {
 			w.stencilDepth++
@@ -603,6 +597,25 @@ func renderShapeBorder(shape *Shape, dr drawClip, radius float32, w *Window) {
 		return
 	}
 	if fx := shape.fx; fx != nil && fx.BorderGradient != nil {
+		grad := dimmedGradient(fx.BorderGradient, shape.Opacity, shape.Disabled)
+		if shape.shapeType != shapeCircle && shape.borderSides.isPartial() {
+			rects := GradientBorderRects(&RenderCmd{
+				X:         dr.X,
+				Y:         dr.Y,
+				W:         dr.Width,
+				H:         dr.Height,
+				Thickness: shape.SizeBorder,
+				Gradient:  grad,
+			})
+			colors := [4]Color{
+				rects[0].Color,
+				rects[1].Color,
+				rects[2].Color,
+				rects[3].Color,
+			}
+			renderPartialBorderStrips(shape, dr, radius, colors, w)
+			return
+		}
 		emitRenderer(RenderCmd{
 			Kind:      RenderGradientBorder,
 			X:         dr.X,
@@ -611,8 +624,7 @@ func renderShapeBorder(shape *Shape, dr drawClip, radius float32, w *Window) {
 			H:         dr.Height,
 			Radius:    radius,
 			Thickness: shape.SizeBorder,
-			Gradient: dimmedGradient(fx.BorderGradient,
-				shape.Opacity, shape.Disabled),
+			Gradient:  grad,
 		}, w)
 		return
 	}
@@ -621,6 +633,10 @@ func renderShapeBorder(shape *Shape, dr drawClip, radius float32, w *Window) {
 		cb = dimAlpha(cb)
 	}
 	if cb.A > 0 {
+		if shape.shapeType != shapeCircle && shape.borderSides.isPartial() {
+			renderPartialBorderStrips(shape, dr, radius, [4]Color{cb, cb, cb, cb}, w)
+			return
+		}
 		emitRenderer(RenderCmd{
 			Kind:      RenderStrokeRect,
 			X:         dr.X,
@@ -631,6 +647,69 @@ func renderShapeBorder(shape *Shape, dr drawClip, radius float32, w *Window) {
 			Radius:    radius,
 			Thickness: shape.SizeBorder,
 		}, w)
+	}
+}
+
+// renderPartialBorderStrips draws a partial BorderSides mask as
+// non-overlapping RenderRect strips (issue #1709). Top and bottom span
+// the full width; left and right sit between them so translucent border
+// colors never double-blend at corners. When radius > 0, the strips are
+// clipped to the rounded container silhouette so straight strips never
+// jut past rounded corners.
+func renderPartialBorderStrips(
+	shape *Shape, dr drawClip, radius float32, colors [4]Color, w *Window,
+) {
+	if !f32AllFinite4(dr.X, dr.Y, dr.Width, dr.Height) ||
+		!(dr.Width > 0 && dr.Height > 0) {
+		return
+	}
+	sides := shape.borderSides.physical(shape.isRTLMirrored())
+	var scale float32
+	if w != nil && len(w.xfStack) == 0 && shape.QuarterTurns == 0 {
+		scale = w.BackingScale
+	}
+	hasRadius := radius > 0 && f32IsFinite(radius)
+	useStencil := hasRadius && w != nil && w.stencilDepth < 255
+	var insetFallback float32
+	if hasRadius && !useStencil {
+		insetFallback = radius
+	}
+	box, strips, count := buildPartialBorderStrips(
+		sides, dr, shape.SizeBorder, scale, colors, insetFallback,
+	)
+	if count == 0 {
+		return
+	}
+	var stencil RenderCmd
+	if useStencil {
+		w.stencilDepth++
+		stencil = RenderCmd{
+			Kind:         RenderStencilBegin,
+			X:            box.X,
+			Y:            box.Y,
+			W:            box.Width,
+			H:            box.Height,
+			Radius:       radius,
+			StencilDepth: w.stencilDepth,
+		}
+		emitRenderer(stencil, w)
+	}
+	for i := range count {
+		st := strips[i]
+		emitRenderer(RenderCmd{
+			Kind:  RenderRect,
+			X:     st.x,
+			Y:     st.y,
+			W:     st.w,
+			H:     st.h,
+			Color: st.color,
+			Fill:  true,
+		}, w)
+	}
+	if useStencil {
+		stencil.Kind = RenderStencilEnd
+		emitRenderer(stencil, w)
+		w.stencilDepth--
 	}
 }
 

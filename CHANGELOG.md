@@ -10,6 +10,13 @@ and this project adheres to
 
 ### Added
 
+- **Per-side container borders (`ContainerCfg.BorderSides`, #1709).** Added the
+  `BorderSides` bitmask (`BorderTop`, `BorderRight`, `BorderBottom`,
+  `BorderLeft`, `BorderHorizontal`, `BorderVertical`, `BorderAll`). The zero
+  value draws all four sides. Partial borders reserve layout space only on the
+  drawn sides, mirror left/right under RTL like `Padding`, default to square
+  corners when `Radius` is unset, draw non-overlapping edge strips without
+  corner double-blending, and leave focus rings four-sided.
 - **An app can read the reduced-motion setting (#1724).**
   `Window.PrefersReducedMotion` reports whether the system asks for reduced
   motion, so an app can skip or shorten its own animations. It is false with no

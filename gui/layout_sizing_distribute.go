@@ -272,7 +272,7 @@ func fillOutOfFlowMain(layout *Layout, axis distributeAxis) {
 	content := f32Max(0, getSize(layout.Shape, axis)-getPadding(layout.Shape, axis))
 	for i := range layout.Children {
 		c := layout.Children[i].Shape
-		if c == nil || !c.outOfFlow || !c.fillOutOfFlow || getSizing(c, axis) != SizingFill ||
+		if c == nil || !c.outOfFlow || c.layoutFlags&shapeFlagFillOutOfFlow == 0 || getSizing(c, axis) != SizingFill ||
 			c.rigid {
 			continue
 		}

@@ -213,10 +213,18 @@ func buildContainerShape(cfg *ContainerCfg, w *Window) Shape {
 			cfg.ID = w.autoLeaf("overflow")
 		}
 	}
-	spacing, sizeBorder, radius, padding := applyContainerDefaults(cfg)
 	shapeType := cfg.shapeType
 	if shapeType == shapeNone {
 		shapeType = shapeRectangle
+	}
+	borderSides := cfg.BorderSides
+	if shapeType == shapeCircle {
+		borderSides = 0
+	}
+	spacing, sizeBorder, radius, padding := applyContainerDefaults(cfg)
+	if borderSides.isPartial() && !cfg.Radius.IsSet() {
+		// Partial borders have square corners by default (#1709 Rule 4).
+		radius = 0
 	}
 	shape := Shape{
 		shapeType:            shapeType,
@@ -245,6 +253,7 @@ func buildContainerShape(cfg *ContainerCfg, w *Window) Shape {
 		Radius:               radius,
 		Color:                cfg.Color,
 		SizeBorder:           sizeBorder,
+		borderSides:          borderSides,
 		ColorBorder:          cfg.ColorBorder,
 		colorDisabled:        cfg.colorDisabled,
 		Disabled:             cfg.Disabled,
@@ -252,7 +261,7 @@ func buildContainerShape(cfg *ContainerCfg, w *Window) Shape {
 		floatAutoFlip:        cfg.FloatAutoFlip,
 		floatMinAnchorWidth:  cfg.floatMinAnchorWidth,
 		floatWindowFixed:     cfg.floatWindowFixed,
-		overflowToAlign:      cfg.overflowToAlign,
+		layoutFlags:          buildShapeLayoutFlags(cfg),
 		FloatAnchor:          cfg.FloatAnchor,
 		FloatTieOff:          cfg.FloatTieOff,
 		FloatOffsetX:         cfg.FloatOffsetX,

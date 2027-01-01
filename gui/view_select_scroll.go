@@ -85,7 +85,7 @@ func selectArrangedSpan(
 	top = row.Y - first.Y
 	bottom = top + row.Height
 	s := dd.Shape
-	listH = s.Height - s.Padding.Height() - 2*s.SizeBorder
+	listH = s.Height - s.paddingHeight()
 	return top, bottom, listH, true
 }
 

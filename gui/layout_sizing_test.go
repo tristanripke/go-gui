@@ -1560,7 +1560,7 @@ func TestLayoutFillOutOfFlowMainAxis(t *testing.T) {
 				Padding:   PadAll(5),
 			},
 			Children: []Layout{
-				{Shape: &Shape{shapeType: shapeRectangle, Sizing: FillFill, outOfFlow: true, fillOutOfFlow: true}},
+				{Shape: &Shape{shapeType: shapeRectangle, Sizing: FillFill, outOfFlow: true, layoutFlags: shapeFlagFillOutOfFlow}},
 				{Shape: &Shape{shapeType: shapeRectangle, Sizing: FillFill}},
 				{Shape: &Shape{shapeType: shapeRectangle, Sizing: FillFill, Float: true}},
 			},

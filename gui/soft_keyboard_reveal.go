@@ -233,7 +233,7 @@ func revealNeedY(p *Layout, top, bot float32, vis revealArea) float32 {
 		return 0
 	}
 	viewTop := max(s.Y+s.PaddingTop(), vis.top)
-	viewBot := min(s.Y+s.Height-s.Padding.Bottom-s.SizeBorder, vis.bot)
+	viewBot := min(s.Y+s.Height-s.Padding.Bottom-s.borderBottom(), vis.bot)
 	if viewBot <= viewTop || !f32IsFinite(viewTop) || !f32IsFinite(viewBot) {
 		// Degenerate: no room to show anything, or the container is
 		// wholly under the keyboard. Scrolling cannot help.

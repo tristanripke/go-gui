@@ -1026,7 +1026,11 @@ func TestClipContentBoxNonFiniteFailsClosed(t *testing.T) {
 // up as text clipped against the wrong edge.
 func TestClipContentBoxRTL(t *testing.T) {
 	s := Shape{
-		X: 10, Y: 20, Width: 100, Height: 50,
+		Axis:      axisTopToBottom,
+		X:         10,
+		Y:         20,
+		Width:     100,
+		Height:    50,
 		Padding:   NewPadding(4, 3, 5, 2),
 		TextDir:   TextDirRTL,
 		Clip:      true,

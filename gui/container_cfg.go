@@ -285,8 +285,15 @@ type ContainerCfg struct {
 	// Layout
 	Spacing    Spacing
 	SizeBorder Border
-	Radius     Radius
-	Opacity    Opt[float32]
+	// BorderSides selects which edges draw SizeBorder (issue #1709).
+	// The zero value draws all four sides (BorderAll). Partial borders
+	// reserve layout space only on the drawn edges, mirror Left/Right
+	// under RTL, default to square corners when Radius is unset, and
+	// draw non-overlapping edge strips.
+	// exportaudit:keep — caller-facing config (#1709)
+	BorderSides BorderSides // ergonomics-audit:opt-plain — zero (all four sides) is the natural default; no distinct unset behavior
+	Radius      Radius
+	Opacity     Opt[float32]
 	// Transform moves, turns, scales or skews how the container and
 	// everything in it is drawn. Layout
 	// ignores it: the container keeps its place, and so do its

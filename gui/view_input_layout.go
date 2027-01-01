@@ -155,12 +155,7 @@ func inputDragViewportEdges(p *Shape) (
 ) {
 	viewTop = p.Y + p.PaddingTop()
 	viewH = p.Height - p.paddingHeight()
-	var padX float32
-	if effectiveTextDir(p) == TextDirRTL {
-		padX = p.Padding.Right + p.SizeBorder
-	} else {
-		padX = p.PaddingLeft()
-	}
+	padX := p.physicalPaddingLeft()
 	viewLeft = p.X + padX
 	viewW = p.Width - p.paddingWidth()
 	return viewLeft, viewTop, viewW, viewH

@@ -201,10 +201,13 @@ func TestRenderLayoutOverDrawDefault(t *testing.T) {
 func TestRenderLayoutClipRTLPadding(t *testing.T) {
 	w := makeWindow()
 	shape := &Shape{
-		shapeType: shapeRectangle,
-		Color:     RGB(100, 100, 100),
-		X:         0, Y: 0,
-		Width: 100, Height: 50,
+		Axis:       axisTopToBottom,
+		shapeType:  shapeRectangle,
+		Color:      RGB(100, 100, 100),
+		X:          0,
+		Y:          0,
+		Width:      100,
+		Height:     50,
 		Clip:       true,
 		TextDir:    TextDirRTL,
 		Padding:    NewPadding(3, 10, 3, 5),
