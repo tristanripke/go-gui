@@ -170,6 +170,9 @@ func (b *Backend) routeMessage(msg, wparam, lparam uintptr) (uintptr, bool) {
 		return b.ncCalcSize(wparam, lparam)
 	case wmNcActivate:
 		return b.ncActivate(wparam)
+	case wmDropFiles:
+		finishDropFiles(wparam)
+		return 0, true
 	}
 	return 0, false
 }
@@ -300,6 +303,9 @@ func (b *Backend) handleMessage(msg, wparam, lparam uintptr) (uintptr, bool) {
 		return b.mouseWheel(0, notchesToLines(hiWordS(wparam)), lparam)
 	case wmMouseHWheel:
 		return b.mouseWheel(hwheelScrollX(hiWordS(wparam)), 0, lparam)
+	case wmDropFiles:
+		b.handleDropFiles(wparam)
+		return 0, true
 
 	case wmKeyDown, wmSysKeyDown:
 		// VK_PROCESSKEY means the input method consumed the keystroke:

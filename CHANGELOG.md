@@ -10,6 +10,9 @@ and this project adheres to
 
 ### Added
 
+- **Windows file drop (`WM_DROPFILES`).** Win32 windows now register with
+  `DragAcceptFiles` and dispatch dropped files as `gui.EventFileDropped` with
+  logical drop coordinates, wiring `ContainerCfg.OnFileDrop` on Windows.
 - **An app can read the reduced-motion setting (#1724).**
   `Window.PrefersReducedMotion` reports whether the system asks for reduced
   motion, so an app can skip or shorten its own animations. It is false with no

@@ -515,6 +515,7 @@ func openWin32Window(w *gui.Window, soft bool, rep *windowReports) (*Backend, er
 	// re-attaches it, matching the focus gating on macOS and X11. Without
 	// this a composition can begin with nothing to render the preedit.
 	imeAssociate(hwnd, 0)
+	enableFileDrop(hwnd)
 	setWindowIcon(hwnd, cfg, &b.plat, rep.addIcon)
 	return b, nil
 }
