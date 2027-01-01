@@ -23,7 +23,7 @@ func focusVisibleButton(*Window) View {
 func focusFrame(t *testing.T, w *Window, id string, pointer bool) string {
 	t.Helper()
 	w.SetFocus(id)
-	w.viewState.pointerInput = pointer
+	w.viewState.pointerInput.Store(pointer)
 	// Twice: a widget with a focus-dependent generator settles on the
 	// second pass.
 	w.TestRender(nil)
@@ -166,7 +166,7 @@ func ringShown(t *testing.T, w *Window, id string) bool {
 	t.Helper()
 	w.pointerAt(-1, -1)
 	w.viewState.mousePosX, w.viewState.mousePosY = -1, -1
-	pointer := w.viewState.pointerInput
+	pointer := w.viewState.pointerInput.Load()
 	got := focusFrame(t, w, id, pointer)
 	none := focusFrame(t, w, "", pointer)
 	w.SetFocus(id)
@@ -235,10 +235,10 @@ func TestFocusVisibleKeyFilter(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newFocusVisibleWindow(t, focusVisibleButton)
-			w.viewState.pointerInput = true
+			w.viewState.pointerInput.Store(true)
 			w.EventFn(&Event{Type: EventKeyDown, KeyCode: tt.key,
 				Modifiers: tt.mods})
-			if got := !w.viewState.pointerInput; got != tt.ring {
+			if got := !w.viewState.pointerInput.Load(); got != tt.ring {
 				t.Errorf("ring = %v, want %v", got, tt.ring)
 			}
 		})
@@ -266,7 +266,7 @@ func TestFocusVisibleTouchTap(t *testing.T) {
 	w.settle()
 	w.EventFn(touchEvent(EventTouchesEnded, 1, x, y))
 	w.settle()
-	if !w.viewState.pointerInput {
+	if !w.viewState.pointerInput.Load() {
 		t.Fatal("a touch tap did not count as pointer input")
 	}
 }
@@ -293,7 +293,7 @@ func TestFocusVisibleInteractionState(t *testing.T) {
 	w := newFocusVisibleWindow(t, focusVisibleButton)
 	w.SetFocus("btn")
 	for _, pointer := range []bool{false, true} {
-		w.viewState.pointerInput = pointer
+		w.viewState.pointerInput.Store(pointer)
 		s := w.interactionState("btn")
 		if !s.Focused || s.FocusVisible == pointer {
 			t.Errorf("pointer=%v: Focused=%v FocusVisible=%v",
@@ -323,7 +323,7 @@ func TestFocusVisibleA11yAction(t *testing.T) {
 		t.Fatal("no accessibility node for the button")
 	}
 	a11yActionCallback(w, A11yActionPress, index)
-	if w.viewState.pointerInput {
+	if w.viewState.pointerInput.Load() {
 		t.Fatal("an accessibility press did not count as keyboard use")
 	}
 }
@@ -340,7 +340,7 @@ func TestFocusVisibleTouchScroll(t *testing.T) {
 	})
 	x, y := hitPoint(t, w, "sc:btn")
 	w.EventFn(touchEvent(EventTouchesBegan, 1, x, y))
-	if !w.viewState.pointerInput {
+	if !w.viewState.pointerInput.Load() {
 		t.Fatal("a touch that may scroll did not count as pointer input")
 	}
 }
@@ -361,7 +361,7 @@ func TestFocusVisibleInspectorPick(t *testing.T) {
 	if !e.IsHandled {
 		t.Fatal("the inspector did not take the press")
 	}
-	if w.viewState.pointerInput {
+	if w.viewState.pointerInput.Load() {
 		t.Fatal("an inspector pick changed the input record")
 	}
 }

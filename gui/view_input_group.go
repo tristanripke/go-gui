@@ -239,7 +239,7 @@ func inputGroupFocusAmend(colorBorder Color) func(EventCtx) {
 		// A text segment keeps the cue after a press; a button or select
 		// segment follows the keyboard rule (#1720). The walk runs only
 		// after a press, on the one group that holds focus.
-		if ctx.Window.viewState.pointerInput {
+		if ctx.Window.viewState.pointerInput.Load() {
 			caret, edit := findEditTargetsIn(ctx.Layout, focusID, 0)
 			if !caret && edit == nil {
 				return

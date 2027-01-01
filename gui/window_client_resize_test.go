@@ -338,7 +338,7 @@ func TestClientResizePressHidesFocusCue(t *testing.T) {
 	w.refresh.Store(0)
 	w.EventFn(&Event{Type: EventMouseDown, MouseButton: MouseLeft,
 		MouseX: 2, MouseY: 150})
-	if !w.viewState.pointerInput {
+	if !w.viewState.pointerInput.Load() {
 		t.Fatal("a resize-band press did not count as pointer input")
 	}
 	if !w.refreshPending() {

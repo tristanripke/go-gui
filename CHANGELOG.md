@@ -10,6 +10,10 @@ and this project adheres to
 
 ### Added
 
+- **`Window.KeyboardNav` focus-cue query.** Returns whether keyboard focus cues
+  are currently visible (`true` after keyboard or assistive-technology
+  navigation, `false` after pointer presses), allowing custom `DrawCanvas`
+  controls to match built-in widget focus-ring behavior.
 - **An app can read the reduced-motion setting (#1724).**
   `Window.PrefersReducedMotion` reports whether the system asks for reduced
   motion, so an app can skip or shorten its own animations. It is false with no

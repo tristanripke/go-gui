@@ -22,7 +22,7 @@ package gui
 // focusCue reports whether the widget with this effective ID shows its
 // focus cue: it has focus and the last input was not a press.
 func (w *Window) focusCue(effectiveID string) bool {
-	return !w.viewState.pointerInput && w.IsFocus(effectiveID)
+	return !w.viewState.pointerInput.Load() && w.IsFocus(effectiveID)
 }
 
 // shapeFocusCue is focusCue for a shape that may take text input. A text

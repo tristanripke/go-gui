@@ -1653,7 +1653,7 @@ func goldenCases() []goldenCase {
 			name:    "button_pointer_focused",
 			focusID: "btn",
 			build: func(w *Window) View {
-				w.viewState.pointerInput = true
+				w.viewState.pointerInput.Store(true)
 				return Button(ButtonCfg{
 					ID:      "btn",
 					Content: []View{Text(TextCfg{Text: "Save"})},
@@ -1673,7 +1673,7 @@ func goldenCases() []goldenCase {
 			name:    "toggle_pointer_focused",
 			focusID: "tg",
 			build: func(w *Window) View {
-				w.viewState.pointerInput = true
+				w.viewState.pointerInput.Store(true)
 				return Toggle(CheckboxCfg{ID: "tg", Label: "Wrap",
 					OnClick: func(EventCtx) {}})
 			},
@@ -1683,7 +1683,7 @@ func goldenCases() []goldenCase {
 			name:    "input_pointer_focused",
 			focusID: "in",
 			build: func(w *Window) View {
-				w.viewState.pointerInput = true
+				w.viewState.pointerInput.Store(true)
 				return Input(InputCfg{ID: "in", Text: "typed value"})
 			},
 		},

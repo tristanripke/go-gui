@@ -28,7 +28,9 @@ the glow, the outline, the focus border and the focus fill.
 Paint sites ask `focusCue` or `shapeFocusCue` (`gui/focus_ring.go`). Logic (key
 dispatch, caret, IME, blur) asks `IsFocus`. A custom look reads
 `InteractionState.FocusVisible`, which is for non-text controls: a look around a
-text field reads `Focused` or `FocusWithin`.
+text field reads `Focused` or `FocusWithin`. Custom `DrawCanvas` controls that
+paint their own focus cue outside built-in widget `InteractionState` ask
+`Window.KeyboardNav()` alongside `Window.IsFocus(id)`.
 
 The inspector is a dev tool. Its keys, and a press that it takes to pick a
 widget, do not change the record.
@@ -49,8 +51,9 @@ this.
   blur commit all read `IsFocus`.
 - **A `Cfg` or `Theme` option for always-on rings.** Per-widget flags are out of
   scope in the issue, and there is no request for a theme switch.
-- **An exported `Window.IsFocusVisible`.** The only caller outside `gui` that
-  paints from `IsFocus` is the selectable text above. A custom control has
-  `InteractionState.FocusVisible`. Add the method when a caller needs it.
+- **An exported `Window.IsFocusVisible(id)`.** Custom `DrawCanvas` controls
+  already check `Window.IsFocus(id)` for ownership; exposing the device flag
+  directly via `Window.KeyboardNav()` avoids duplicating per-ID focus lookup and
+  lets callers gate focus cues cleanly without a second ID-taking method.
 - **Hide only the glow and keep the focus border.** In a theme with no glow
   (GNOME, WinUI) the border is the ring, so a click still shows it.

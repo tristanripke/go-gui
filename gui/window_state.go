@@ -325,9 +325,10 @@ type viewState struct {
 	menuKeyNav       bool
 	// pointerInput is true when the last input that counts was a mouse or
 	// touch press, false when it was a key (#1720). It hides the focus cue
-	// of non-text controls (focus_ring.go). The zero value means keyboard,
-	// so focus set at startup shows its ring.
-	pointerInput             bool
+	// of non-text controls (focus_ring.go). Atomic, like inputCursorOn above,
+	// so Window.KeyboardNav is lock-free and safe from any goroutine. The
+	// zero value means keyboard, so focus set at startup shows its ring.
+	pointerInput             atomic.Bool
 	externalAPIWarningLogged bool
 	// imeEditContext is the last IME activation pushed to the
 	// platform: true while the focused widget is an editable text

@@ -367,7 +367,7 @@ func a11yActionCallback(w *Window, action, index int) {
 	// that moves focus reads it.
 	if (action == A11yActionPress && ev.OnClick != nil) ||
 		(action != A11yActionPress && ev.OnKeyDown != nil) {
-		w.viewState.pointerInput = false
+		w.viewState.pointerInput.Store(false)
 	}
 	ran := false
 	switch action {

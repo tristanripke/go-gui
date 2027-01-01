@@ -177,6 +177,21 @@ func (w *Window) IsFocus(effectiveID string) bool {
 	return id != "" && id == effectiveID
 }
 
+// KeyboardNav reports whether keyboard focus cues are currently visible:
+// true after keyboard navigation or assistive-technology actions, and
+// false after pointer or touch presses. Intended for custom DrawCanvas
+// controls alongside [Window.IsFocus] to match built-in focus rings.
+//
+// A lock-free atomic read like [Window.FocusID]: safe from any goroutine.
+//
+// exportaudit:keep — caller-facing focus-visible query for custom controls
+func (w *Window) KeyboardNav() bool {
+	if w == nil {
+		return false
+	}
+	return !w.viewState.pointerInput.Load()
+}
+
 // hasFocus returns true if the window has focus.
 func (w *Window) hasFocus() bool {
 	return w.focused
