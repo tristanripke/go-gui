@@ -102,6 +102,7 @@ func rawBindings() []rawBinding {
 		{&addrStencilOp, "glStencilOp"},
 		{&addrTexSubImage2D, "glTexSubImage2D"},
 		{&addrUniform1i, "glUniform1i"},
+		{&addrUniform4fv, "glUniform4fv"},
 		{&addrUniformMatrix4fv, "glUniformMatrix4fv"},
 		{&addrUseProgram, "glUseProgram"},
 		{&addrVertexAttribPointer, "glVertexAttribPointer"},

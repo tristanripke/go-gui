@@ -100,6 +100,19 @@ int main(void) {
     reset();
     glesSetBuiltins(m);
     expect(harnessUniformWrites == 0, "built-in pipeline glesSetBuiltins writes nothing");
+    float cr[4] = {12.0f, 8.0f, 0.0f, 0.0f};
+    reset();
+    glesSetCornerRadii(cr);
+    expect(harnessUniformWrites == 1 && harnessLastUniformLoc == HARNESS_LOC_CORNERS,
+           "built-in pipeline glesSetCornerRadii writes corner_radii");
+    reset();
+    glesSetCornerRadii(NULL);
+    expect(harnessUniformWrites == 0, "NULL corner_radii writes nothing");
+    glesSetPipeline(PIPE_STENCIL);
+    reset();
+    glesSetCornerRadii(cr);
+    expect(harnessUniformWrites == 1 && harnessLastUniformLoc == HARNESS_LOC_CORNERS,
+           "PIPE_STENCIL glesSetCornerRadii writes corner_radii");
     reset();
     glesBeginStencilClip(verts, 1, m);
     expect(harnessUniformWrites == 1 && harnessLastUniformLoc == HARNESS_LOC_MVP,

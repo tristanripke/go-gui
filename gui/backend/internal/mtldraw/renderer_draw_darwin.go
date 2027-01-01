@@ -72,6 +72,18 @@ func (c *metalCtx) setFragment0(m *[16]float32) {
 	c.st.frag0OK = true
 }
 
+// setFragmentCorners binds per-corner radii at fragment index 1,
+// skipping the flush and send when unchanged.
+func (c *metalCtx) setFragmentCorners(cr [4]float32) {
+	if c.enc == 0 || (c.st.cornersOK && c.corners == cr) {
+		return
+	}
+	c.flush()
+	c.corners = cr
+	msg(c.enc, rsel.setFragmentBytes, ptr(&c.corners), 16, 1)
+	c.st.cornersOK = true
+}
+
 // setScissorRect binds the scissor rect, unless it is bound.
 func (c *metalCtx) setScissorRect(x, y, w, h uint) {
 	r := [4]uint{x, y, w, h}

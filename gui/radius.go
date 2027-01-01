@@ -95,3 +95,46 @@ func (r Radius) resolve(t *Theme) float32 {
 		return r.px
 	}
 }
+
+// CornerRadii specifies independent corner radii for a container
+// (top-left, top-right, bottom-right, bottom-left). Any corner left
+// unset (zero value) resolves to 0 when CornerRadii is active, so
+// CornerRadii{TopLeft: RadiusLarge} rounds only the top-left corner.
+//
+// The value holds no pointers and never allocates.
+//
+// exportaudit:keep — type of ContainerCfg.CornerRadii; callers often
+// build struct literals directly.
+type CornerRadii struct {
+	TopLeft     Radius
+	TopRight    Radius
+	BottomRight Radius
+	BottomLeft  Radius
+}
+
+// IsSet reports whether any corner radius is set.
+func (c CornerRadii) IsSet() bool {
+	return c.TopLeft.set || c.TopRight.set || c.BottomRight.set || c.BottomLeft.set
+}
+
+// resolve returns the four corner radii in TL, TR, BR, BL order
+// against theme t. Unset, negative, or non-finite values resolve to 0.
+func (c CornerRadii) resolve(t *Theme) [4]float32 {
+	vals := [4]Radius{c.TopLeft, c.TopRight, c.BottomRight, c.BottomLeft}
+	var out [4]float32
+	for i, r := range vals {
+		if !r.set {
+			continue
+		}
+		v := r.resolve(t)
+		if f32IsFinite(v) && v > 0 {
+			out[i] = v
+		}
+	}
+	return out
+}
+
+// hasDistinctCorners reports whether the four corner radii differ.
+func hasDistinctCorners(r [4]float32) bool {
+	return r[0] != r[1] || r[1] != r[2] || r[2] != r[3]
+}

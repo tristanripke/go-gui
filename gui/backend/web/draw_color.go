@@ -43,6 +43,94 @@ func (b *Backend) fillRoundedRect(
 	b.ctx2d.Call("fill")
 }
 
+func (b *Backend) fillRoundedRectCorners(
+	x, y, w, h float32, cr [4]float32) {
+	b.ctx2d.Call("beginPath")
+	b.roundedRectCornersPath(float64(x), float64(y),
+		float64(w), float64(h),
+		[4]float64{float64(cr[0]), float64(cr[1]), float64(cr[2]), float64(cr[3])})
+	b.ctx2d.Call("fill")
+}
+
+func (b *Backend) clipRectRadii(x, y, w, h, radius float32, cr [4]float32, hasCorners bool) bool {
+	if !hasCorners && !(radius > 0) {
+		return false
+	}
+	b.ctx2d.Call("save")
+	b.ctx2d.Call("beginPath")
+	if hasCorners {
+		b.roundedRectCornersPath(float64(x), float64(y), float64(w), float64(h),
+			[4]float64{float64(cr[0]), float64(cr[1]), float64(cr[2]), float64(cr[3])})
+	} else {
+		b.roundedRectPath(float64(x), float64(y), float64(w), float64(h), float64(radius))
+	}
+	b.ctx2d.Call("clip")
+	return true
+}
+
+// roundedRectCornersPath adds a rectangle path with independent corner
+// radii (TL, TR, BR, BL), proportionally clamped so adjacent corners
+// never overlap.
+func (b *Backend) roundedRectCornersPath(
+	x, y, w, h float64, cr [4]float64,
+) {
+	if math.IsNaN(w) || math.IsInf(w, 0) || w <= 0 ||
+		math.IsNaN(h) || math.IsInf(h, 0) || h <= 0 {
+		b.ctx2d.Call("rect", 0, 0, 0, 0)
+		return
+	}
+	for i := range cr {
+		if math.IsNaN(cr[i]) || math.IsInf(cr[i], 0) || cr[i] < 0 {
+			cr[i] = 0
+		}
+	}
+	f := 1.0
+	if sum := cr[0] + cr[1]; sum > 0 {
+		f = math.Min(f, w/sum)
+	}
+	if sum := cr[3] + cr[2]; sum > 0 {
+		f = math.Min(f, w/sum)
+	}
+	if sum := cr[0] + cr[3]; sum > 0 {
+		f = math.Min(f, h/sum)
+	}
+	if sum := cr[1] + cr[2]; sum > 0 {
+		f = math.Min(f, h/sum)
+	}
+	if f < 1.0 {
+		for i := range cr {
+			cr[i] *= f
+		}
+	}
+	tl, tr, br, bl := cr[0], cr[1], cr[2], cr[3]
+	if !(tl > 0 || tr > 0 || br > 0 || bl > 0) {
+		b.ctx2d.Call("rect", x, y, w, h)
+		return
+	}
+	b.ctx2d.Call("moveTo", x+tl, y)
+	if tr > 0 {
+		b.ctx2d.Call("arcTo", x+w, y, x+w, y+tr, tr)
+	} else {
+		b.ctx2d.Call("lineTo", x+w, y)
+	}
+	if br > 0 {
+		b.ctx2d.Call("arcTo", x+w, y+h, x+w-br, y+h, br)
+	} else {
+		b.ctx2d.Call("lineTo", x+w, y+h)
+	}
+	if bl > 0 {
+		b.ctx2d.Call("arcTo", x, y+h, x, y+h-bl, bl)
+	} else {
+		b.ctx2d.Call("lineTo", x, y+h)
+	}
+	if tl > 0 {
+		b.ctx2d.Call("arcTo", x, y, x+tl, y, tl)
+	} else {
+		b.ctx2d.Call("lineTo", x, y)
+	}
+	b.ctx2d.Call("closePath")
+}
+
 // roundedRectPath adds a rounded-rectangle path to the current
 // context. Uses the native roundRect method when available
 // (Safari 15.4+, all Chrome/Firefox); falls back to arcTo

@@ -19,11 +19,13 @@ import (
 // pipeline holds a compiled and linked GL program with cached
 // uniform locations.
 type pipeline struct {
-	program uint32
-	uMVP    int32
-	uTM     int32 // texture matrix / params; -1 if unused
-	uTM2    int32 // gradient stops 4-7, fragment stage; -1 if unused
-	uTex    int32 // sampler uniform; -1 if unused
+	program     uint32
+	uMVP        int32
+	uTM         int32 // texture matrix / params; -1 if unused
+	uTM2        int32 // gradient stops 4-7, fragment stage; -1 if unused
+	uCorners    int32 // per-corner radii (TL,TR,BR,BL) in physical px; -1 if unused
+	uTex        int32 // sampler uniform; -1 if unused
+	lastCorners [4]float32
 	// uBuiltin is a custom shader's built-in block (_gg_builtins in
 	// gui.BuildGLSLFragment); -1 in the fixed pipelines, and in a
 	// custom one whose body reads no built-in, as the linker drops
@@ -121,11 +123,12 @@ func buildPipeline(vsSrc, fsSrc string) (pipeline, error) {
 	}
 
 	return pipeline{
-		program: prog,
-		uMVP:    gogl.GetUniformLocation(prog, glStr("mvp\x00")),
-		uTM:     gogl.GetUniformLocation(prog, glStr("tm\x00")),
-		uTM2:    gogl.GetUniformLocation(prog, glStr("tm2\x00")),
-		uTex:    uniformLoc(prog, "tex\x00", "tex_smp\x00"),
+		program:  prog,
+		uMVP:     gogl.GetUniformLocation(prog, glStr("mvp\x00")),
+		uTM:      gogl.GetUniformLocation(prog, glStr("tm\x00")),
+		uTM2:     gogl.GetUniformLocation(prog, glStr("tm2\x00")),
+		uCorners: gogl.GetUniformLocation(prog, glStr("corner_radii\x00")),
+		uTex:     uniformLoc(prog, "tex\x00", "tex_smp\x00"),
 		uBuiltin: gogl.GetUniformLocation(prog,
 			glStr("_gg_builtins\x00")),
 	}, nil
@@ -220,6 +223,16 @@ func (b *Backend) getOrBuildCustomPipeline(s *gui.Shader) (pipeline, error) {
 func (b *Backend) usePipeline(p *pipeline) {
 	gogl.UseProgram(p.program)
 	gogl.UniformMatrix4fv(p.uMVP, 1, false, &b.mvp[0])
+}
+
+// setCornerRadii uploads per-corner radii to the active pipeline's
+// corner_radii uniform, skipping the GL call when unchanged.
+func (b *Backend) setCornerRadii(p *pipeline, cr [4]float32) {
+	if p.uCorners < 0 || p.lastCorners == cr {
+		return
+	}
+	p.lastCorners = cr
+	gogl.Uniform4fv(p.uCorners, 1, &cr[0])
 }
 
 func glStr(s string) *uint8 {

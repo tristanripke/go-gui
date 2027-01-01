@@ -87,9 +87,18 @@ func (r *renderer) drawGradient(cmd *gui.RenderCmd) {
 	}
 
 	region := r.buf.region(x, y, w, h)
+	hasCorners := cmd.HasCornerRadii()
+	var corners [4]float32
+	if hasCorners {
+		corners = gpu.ScaleCornerRadii(cmd.CornerRadii, s)
+	}
 	r.buf.fillPath(region, src,
 		func(z *vector.Rasterizer, ox, oy float32) {
-			pathRoundRect(z, ox, oy, x, y, w, h, rad, false)
+			if hasCorners {
+				pathRoundRectCorners(z, ox, oy, x, y, w, h, corners, false)
+			} else {
+				pathRoundRect(z, ox, oy, x, y, w, h, rad, false)
+			}
 		})
 }
 

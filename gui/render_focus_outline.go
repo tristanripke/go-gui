@@ -26,9 +26,11 @@ func renderFocusOutline(shape *Shape, clip drawClip, w *Window) {
 	}
 	var dr drawClip
 	var radius float32
+	var corners [4]float32
 	switch shape.shapeType {
 	case shapeRectangle:
 		dr, radius = containerBody(shape), shape.Radius
+		corners = shapeCornerRadii(shape)
 	case shapeCircle:
 		dr, _, _, radius = circleRing(shape)
 	default:
@@ -48,17 +50,30 @@ func renderFocusOutline(shape *Shape, clip drawClip, w *Window) {
 		return
 	}
 	// A square corner stays square; a rounded one follows the rect.
-	if radius > 0 {
+	if corners != ([4]float32{}) {
+		for i, r := range corners {
+			if r > 0 {
+				corners[i] = f32Max(r+out, 0)
+			}
+		}
+		if !hasDistinctCorners(corners) {
+			radius = corners[0]
+			corners = [4]float32{}
+		} else {
+			radius = 0
+		}
+	} else if radius > 0 {
 		radius = f32Max(radius+out, 0)
 	}
 	emitRenderer(RenderCmd{
-		Kind:      RenderStrokeRect,
-		X:         grown.X,
-		Y:         grown.Y,
-		W:         grown.Width,
-		H:         grown.Height,
-		Color:     dimColor(o.color, shape.Opacity, shape.Disabled),
-		Radius:    radius,
-		Thickness: o.width,
+		Kind:        RenderStrokeRect,
+		X:           grown.X,
+		Y:           grown.Y,
+		W:           grown.Width,
+		H:           grown.Height,
+		Color:       dimColor(o.color, shape.Opacity, shape.Disabled),
+		Radius:      radius,
+		CornerRadii: corners,
+		Thickness:   o.width,
 	}, w)
 }

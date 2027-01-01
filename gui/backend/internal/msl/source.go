@@ -165,7 +165,47 @@ vertex GlyphOut vs_glyph(
 
 // ── Fragment Shaders ──
 
-fragment float4 fs_solid(VertexOut in [[stage_in]]) {
+static float4 clamp_css_radii(float4 cr, float2 size) {
+    float4 r = max(cr, float4(0.0));
+    float f = 1.0;
+    float s01 = r.x + r.y;
+    if (s01 > 0.0) f = min(f, size.x / s01);
+    float s32 = r.w + r.z;
+    if (s32 > 0.0) f = min(f, size.x / s32);
+    float s03 = r.x + r.w;
+    if (s03 > 0.0) f = min(f, size.y / s03);
+    float s12 = r.y + r.z;
+    if (s12 > 0.0) f = min(f, size.y / s12);
+    return r * f;
+}
+
+static float sd_rounded_box_corners(float2 pos, float2 hs, float4 cr) {
+    float4 r = clamp_css_radii(cr, hs * 2.0);
+    float2 b = abs(pos) - hs;
+    float d = length(max(b, float2(0.0))) + min(max(b.x, b.y), 0.0);
+    float2 cTL = float2(-hs.x + r.x, -hs.y + r.x);
+    if (pos.x < cTL.x && pos.y < cTL.y) {
+        d = max(d, length(pos - cTL) - r.x);
+    }
+    float2 cTR = float2(hs.x - r.y, -hs.y + r.y);
+    if (pos.x > cTR.x && pos.y < cTR.y) {
+        d = max(d, length(pos - cTR) - r.y);
+    }
+    float2 cBR = float2(hs.x - r.z, hs.y - r.z);
+    if (pos.x > cBR.x && pos.y > cBR.y) {
+        d = max(d, length(pos - cBR) - r.z);
+    }
+    float2 cBL = float2(-hs.x + r.w, hs.y - r.w);
+    if (pos.x < cBL.x && pos.y > cBL.y) {
+        d = max(d, length(pos - cBL) - r.w);
+    }
+    return d;
+}
+
+fragment float4 fs_solid(
+    VertexOut in [[stage_in]],
+    constant float4 &corner_radii [[buffer(1)]]
+) {
     float radius    = floor(in.params / 4096.0) / 4.0;
     float thickness = fmod(in.params, 4096.0) / 4.0;
 
@@ -174,9 +214,14 @@ fragment float4 fs_solid(VertexOut in [[stage_in]]) {
     float2 half_size  = uv_to_px;
     float2 pos        = in.uv * half_size;
 
-    float2 q = abs(pos) - half_size + float2(radius);
-    float d = length(max(q, float2(0.0)))
-            + min(max(q.x, q.y), 0.0) - radius;
+    float d;
+    if (corner_radii.x + corner_radii.y + corner_radii.z + corner_radii.w > 0.0) {
+        d = sd_rounded_box_corners(pos, half_size, corner_radii);
+    } else {
+        float2 q = abs(pos) - half_size + float2(radius);
+        d = length(max(q, float2(0.0)))
+          + min(max(q.x, q.y), 0.0) - radius;
+    }
 
     if (thickness > 0.0) {
         d = abs(d + thickness * 0.5) - thickness * 0.5;
@@ -188,7 +233,10 @@ fragment float4 fs_solid(VertexOut in [[stage_in]]) {
     return float4(in.color.rgb, in.color.a * alpha);
 }
 
-fragment float4 fs_shadow(ShadowOut in [[stage_in]]) {
+fragment float4 fs_shadow(
+    ShadowOut in [[stage_in]],
+    constant float4 &corner_radii [[buffer(1)]]
+) {
     float radius = floor(in.params / 4096.0) / 4.0;
     float blur   = fmod(in.params, 4096.0) / 4.0;
 
@@ -197,30 +245,32 @@ fragment float4 fs_shadow(ShadowOut in [[stage_in]]) {
     float2 half_size = uv_to_px;
     float2 pos       = in.uv * half_size;
 
-    // Shadow field: the quad and vertex radius are already inflated
-    // by spread, so the shadow grows beyond the caster.
-    float2 q = abs(pos) - half_size
-             + float2(radius + 1.5 * blur);
-    float d = length(max(q, float2(0.0)))
-            + min(max(q.x, q.y), 0.0) - radius;
+    float d;
+    float d_c;
+    if (corner_radii.x + corner_radii.y + corner_radii.z + corner_radii.w > 0.0) {
+        float2 s_hs = max(half_size - float2(1.5 * blur), float2(0.0));
+        float2 c_hs = max(half_size - float2(in.spread + 1.5 * blur), float2(0.0));
+        float4 cr_s = float4(
+            (corner_radii.x > 0.0) ? max(corner_radii.x + in.spread, 0.0) : 0.0,
+            (corner_radii.y > 0.0) ? max(corner_radii.y + in.spread, 0.0) : 0.0,
+            (corner_radii.z > 0.0) ? max(corner_radii.z + in.spread, 0.0) : 0.0,
+            (corner_radii.w > 0.0) ? max(corner_radii.w + in.spread, 0.0) : 0.0
+        );
+        d = sd_rounded_box_corners(pos, s_hs, cr_s);
+        d_c = sd_rounded_box_corners(pos + in.offset, c_hs, corner_radii);
+    } else {
+        float2 q = abs(pos) - half_size
+                 + float2(radius + 1.5 * blur);
+        d = length(max(q, float2(0.0)))
+          + min(max(q.x, q.y), 0.0) - radius;
 
-    // Caster cut-out: half_size and radius shrink by spread to trace
-    // the caster's un-inflated extent.
-    float  radius_caster = radius - in.spread;
-    float2 q_c = abs(pos + in.offset) - (half_size - in.spread)
-               + float2(radius_caster + 1.5 * blur);
-    float d_c = length(max(q_c, float2(0.0)))
-              + min(max(q_c.x, q_c.y), 0.0) - radius_caster;
+        float radius_caster = radius - in.spread;
+        float2 q_c = abs(pos + in.offset) - (half_size - in.spread)
+                   + float2(radius_caster + 1.5 * blur);
+        d_c = length(max(q_c, float2(0.0)))
+            + min(max(q_c.x, q_c.y), 0.0) - radius_caster;
+    }
 
-    // Falloff, centred on the shadow's own edge. A Gaussian blur of a
-    // hard-edged rect — which is what the soft backend and a canvas
-    // shadowBlur both produce — is ~50% AT the edge and decays over
-    // roughly +/- one blur radius with sigma = blur/2. Ramping from
-    // full opacity at the edge instead (the old 0..blur form) is twice
-    // the ink over twice the width, and reads as a grey cloud rather
-    // than as depth. smoothstep over -blur..+blur tracks that Gaussian
-    // CDF closely: at d = sigma it gives 0.16 against the Gaussian's
-    // 0.159. The blur pipeline below already uses this same form.
     float b_half        = max(1.0, blur);
     float alpha_falloff = 1.0 - smoothstep(-b_half, b_half, d);
     float alpha_clip    = smoothstep(-1.0, 0.0, d_c);
@@ -241,7 +291,10 @@ vertex BlurOut vs_blur(
     return out;
 }
 
-fragment float4 fs_blur(BlurOut in [[stage_in]]) {
+fragment float4 fs_blur(
+    BlurOut in [[stage_in]],
+    constant float4 &corner_radii [[buffer(1)]]
+) {
     float radius = floor(in.params / 4096.0) / 4.0;
     float blur   = fmod(in.params, 4096.0) / 4.0;
 
@@ -250,10 +303,16 @@ fragment float4 fs_blur(BlurOut in [[stage_in]]) {
     float2 half_size = uv_to_px;
     float2 pos       = in.uv * half_size;
 
-    float2 q = abs(pos) - half_size
-             + float2(radius + 1.5 * blur);
-    float d = length(max(q, float2(0.0)))
-            + min(max(q.x, q.y), 0.0) - radius;
+    float d;
+    if (corner_radii.x + corner_radii.y + corner_radii.z + corner_radii.w > 0.0) {
+        float2 b_hs = max(half_size - float2(1.5 * blur), float2(0.0));
+        d = sd_rounded_box_corners(pos, b_hs, corner_radii);
+    } else {
+        float2 q = abs(pos) - half_size
+                 + float2(radius + 1.5 * blur);
+        d = length(max(q, float2(0.0)))
+          + min(max(q.x, q.y), 0.0) - radius;
+    }
 
     // Guarded: smoothstep with identical edges is undefined,
     // and a sub-quarter-pixel blur packs to exactly 0.
@@ -282,7 +341,8 @@ static void unpack_stop(float val1, float val2,
 
 fragment float4 fs_gradient(
     GradientOut in [[stage_in]],
-    constant float4x4 &tm2 [[buffer(0)]]
+    constant float4x4 &tm2 [[buffer(0)]],
+    constant float4 &corner_radii [[buffer(1)]]
 ) {
     float radius = floor(in.params / 4096.0) / 4.0;
 
@@ -293,9 +353,14 @@ fragment float4 fs_gradient(
 
     float2 pos = in.uv * float2(hw, hh);
 
-    float2 q = abs(pos) - float2(hw, hh) + float2(radius);
-    float d = length(max(q, float2(0.0)))
-            + min(max(q.x, q.y), 0.0) - radius;
+    float d;
+    if (corner_radii.x + corner_radii.y + corner_radii.z + corner_radii.w > 0.0) {
+        d = sd_rounded_box_corners(pos, float2(hw, hh), corner_radii);
+    } else {
+        float2 q = abs(pos) - float2(hw, hh) + float2(radius);
+        d = length(max(q, float2(0.0)))
+          + min(max(q.x, q.y), 0.0) - radius;
+    }
 
     float grad_len = length(float2(dfdx(d), dfdy(d)));
     d = d / max(grad_len, 0.001);
@@ -384,7 +449,8 @@ fragment float4 fs_gradient(
 fragment float4 fs_image_clip(
     VertexOut in [[stage_in]],
     texture2d<float> tex [[texture(0)]],
-    sampler smp [[sampler(0)]]
+    sampler smp [[sampler(0)]],
+    constant float4 &corner_radii [[buffer(1)]]
 ) {
     float radius = floor(in.params / 4096.0) / 4.0;
 
@@ -393,9 +459,14 @@ fragment float4 fs_image_clip(
     float2 half_size = uv_to_px;
     float2 pos       = in.uv * half_size;
 
-    float2 q = abs(pos) - half_size + float2(radius);
-    float d = length(max(q, float2(0.0)))
-            + min(max(q.x, q.y), 0.0) - radius;
+    float d;
+    if (corner_radii.x + corner_radii.y + corner_radii.z + corner_radii.w > 0.0) {
+        d = sd_rounded_box_corners(pos, half_size, corner_radii);
+    } else {
+        float2 q = abs(pos) - half_size + float2(radius);
+        d = length(max(q, float2(0.0)))
+          + min(max(q.x, q.y), 0.0) - radius;
+    }
 
     float grad_len = length(float2(dfdx(d), dfdy(d)));
     d = d / max(grad_len, 0.001);
@@ -478,7 +549,10 @@ fragment float4 fs_glyph_color(GlyphOut in [[stage_in]]) {
     return in.color;
 }
 
-fragment float4 fs_stencil(VertexOut in [[stage_in]]) {
+fragment float4 fs_stencil(
+    VertexOut in [[stage_in]],
+    constant float4 &corner_radii [[buffer(1)]]
+) {
     float radius = floor(in.params / 4096.0) / 4.0;
 
     float2 uv_to_px = 1.0 / (float2(fwidth(in.uv.x),
@@ -486,9 +560,14 @@ fragment float4 fs_stencil(VertexOut in [[stage_in]]) {
     float2 half_size = uv_to_px;
     float2 pos       = in.uv * half_size;
 
-    float2 q = abs(pos) - half_size + float2(radius);
-    float d = length(max(q, float2(0.0)))
-            + min(max(q.x, q.y), 0.0) - radius;
+    float d;
+    if (corner_radii.x + corner_radii.y + corner_radii.z + corner_radii.w > 0.0) {
+        d = sd_rounded_box_corners(pos, half_size, corner_radii);
+    } else {
+        float2 q = abs(pos) - half_size + float2(radius);
+        d = length(max(q, float2(0.0)))
+          + min(max(q.x, q.y), 0.0) - radius;
+    }
 
     float grad_len = length(float2(dfdx(d), dfdy(d)));
     d = d / max(grad_len, 0.001);

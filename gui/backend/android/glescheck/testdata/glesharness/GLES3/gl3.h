@@ -96,6 +96,7 @@ extern int harnessGenTextureCalls;
 #define HARNESS_LOC_MVP 7
 #define HARNESS_LOC_TM 9
 #define HARNESS_LOC_BUILTINS 11
+#define HARNESS_LOC_CORNERS 13
 // iChannel0..3 get locations 20..23.
 #define HARNESS_LOC_CHANNEL0 20
 
@@ -106,11 +107,18 @@ static inline void glUniformMatrix4fv(GLint loc, GLsizei n, GLboolean t,
     harnessLastUniformLoc = loc;
 }
 
+static inline void glUniform4fv(GLint loc, GLsizei n, const GLfloat* v) {
+    (void)n; (void)v;
+    harnessUniformWrites++;
+    harnessLastUniformLoc = loc;
+}
+
 static inline GLint glGetUniformLocation(GLuint p, const GLchar* name) {
     (void)p;
     if (strcmp(name, "mvp") == 0) return HARNESS_LOC_MVP;
     if (strcmp(name, "tm") == 0) return HARNESS_LOC_TM;
     if (strcmp(name, "_gg_builtins") == 0) return HARNESS_LOC_BUILTINS;
+    if (strcmp(name, "corner_radii") == 0) return HARNESS_LOC_CORNERS;
     if (strncmp(name, "iChannel", 8) == 0 && name[8] >= '0' && name[8] <= '3' &&
         name[9] == 0)
         return HARNESS_LOC_CHANNEL0 + (name[8] - '0');

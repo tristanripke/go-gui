@@ -46,4 +46,10 @@ type shapeEffects struct {
 	// cell placement of a view wrapped in GridCell. Here rather than on
 	// Shape for the same reason as imageSurface (#1579).
 	grid *gridInfo
+
+	// cornerRadii holds per-corner radii (TL, TR, BR, BL) when
+	// ContainerCfg.CornerRadii resolves to distinct values. Stored here
+	// rather than on Shape so uniform-radius shapes pay zero extra bytes.
+	cornerRadii    [4]float32
+	hasCornerRadii bool
 }

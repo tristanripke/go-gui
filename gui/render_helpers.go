@@ -158,6 +158,78 @@ func resolveClipRadius(parentRadius float32, shape *Shape) float32 {
 	return f32Min(parentRadius, localRadius)
 }
 
+// resolveClipCornerRadii computes the effective rounded clip radius (uniform
+// or per-corner) for nested clipping containers. When neither the parent nor
+// shape uses distinct per-corner radii, it falls back to resolveClipRadius.
+func resolveClipCornerRadii(
+	parentRadius float32, parentCorners [4]float32, shape *Shape,
+) (float32, [4]float32) {
+	if !shape.Clip {
+		return parentRadius, parentCorners
+	}
+	parentHasCorners := parentCorners != ([4]float32{})
+	shapeHasCorners := shape.shapeType != shapeCircle &&
+		shape.fx != nil && shape.fx.hasCornerRadii
+	if !parentHasCorners && !shapeHasCorners {
+		return resolveClipRadius(parentRadius, shape), [4]float32{}
+	}
+
+	leftInset := shape.Padding.Left + shape.SizeBorder
+	rightInset := shape.Padding.Right + shape.SizeBorder
+	if effectiveTextDir(shape) == TextDirRTL && shape.Axis != axisNone {
+		leftInset, rightInset = rightInset, leftInset
+	}
+	topInset := shape.Padding.Top + shape.SizeBorder
+	bottomInset := shape.Padding.Bottom + shape.SizeBorder
+	if band := groupTitleBand(shape); band > 0 {
+		if shape.fx.titleCorner.isBottom() {
+			bottomInset -= band
+		} else {
+			topInset -= band
+		}
+	}
+
+	var local [4]float32
+	if shapeHasCorners {
+		cr := shape.fx.cornerRadii
+		insets := [4]float32{
+			max(leftInset, topInset),
+			max(rightInset, topInset),
+			max(rightInset, bottomInset),
+			max(leftInset, bottomInset),
+		}
+		for i := range 4 {
+			if f32IsFinite(cr[i]) && cr[i] > 0 {
+				local[i] = f32Max(0, cr[i]-insets[i])
+			}
+		}
+	} else {
+		lr := resolveClipRadius(0, shape)
+		local = [4]float32{lr, lr, lr, lr}
+	}
+
+	parent := parentCorners
+	if !parentHasCorners && f32IsFinite(parentRadius) && parentRadius > 0 {
+		parent = [4]float32{parentRadius, parentRadius, parentRadius, parentRadius}
+	}
+
+	var out [4]float32
+	for i := range 4 {
+		switch {
+		case parent[i] > 0 && local[i] > 0:
+			out[i] = f32Min(parent[i], local[i])
+		case local[i] > 0:
+			out[i] = local[i]
+		default:
+			out[i] = parent[i]
+		}
+	}
+	if !hasDistinctCorners(out) {
+		return out[0], [4]float32{}
+	}
+	return 0, out
+}
+
 // roundedImageClip holds clipped image draw parameters including
 // mapped UV coordinates for SDF rounded clipping.
 type roundedImageClip struct {

@@ -23,6 +23,7 @@ static GLuint _programs[PIPE_COUNT];
 static GLint  _mvpLocs[PIPE_COUNT];
 static GLint  _tmLocs[PIPE_COUNT];
 static GLint  _tm2Locs[PIPE_COUNT];
+static GLint  _cornersLocs[PIPE_COUNT];
 
 // Quad geometry (shared index buffer).
 static GLuint _quadVAO, _quadVBO, _quadIBO;
@@ -83,23 +84,67 @@ static const char* vs_solid_src =
     "    params = position.z;\n"
     "}\n";
 
+#define GLES_CORNER_SDF_HELPERS \
+    "vec4 clamp_css_radii(vec4 cr, vec2 size) {\n" \
+    "    vec4 r = max(cr, vec4(0.0));\n" \
+    "    float f = 1.0;\n" \
+    "    float s01 = r.x + r.y;\n" \
+    "    if (s01 > 0.0) f = min(f, size.x / s01);\n" \
+    "    float s32 = r.w + r.z;\n" \
+    "    if (s32 > 0.0) f = min(f, size.x / s32);\n" \
+    "    float s03 = r.x + r.w;\n" \
+    "    if (s03 > 0.0) f = min(f, size.y / s03);\n" \
+    "    float s12 = r.y + r.z;\n" \
+    "    if (s12 > 0.0) f = min(f, size.y / s12);\n" \
+    "    return r * f;\n" \
+    "}\n" \
+    "float sd_rounded_box_corners(vec2 pos, vec2 hs, vec4 cr) {\n" \
+    "    vec4 r = clamp_css_radii(cr, hs * 2.0);\n" \
+    "    vec2 b = abs(pos) - hs;\n" \
+    "    float d = length(max(b, vec2(0.0))) + min(max(b.x, b.y), 0.0);\n" \
+    "    vec2 cTL = vec2(-hs.x + r.x, -hs.y + r.x);\n" \
+    "    if (pos.x < cTL.x && pos.y < cTL.y) {\n" \
+    "        d = max(d, length(pos - cTL) - r.x);\n" \
+    "    }\n" \
+    "    vec2 cTR = vec2(hs.x - r.y, -hs.y + r.y);\n" \
+    "    if (pos.x > cTR.x && pos.y < cTR.y) {\n" \
+    "        d = max(d, length(pos - cTR) - r.y);\n" \
+    "    }\n" \
+    "    vec2 cBR = vec2(hs.x - r.z, hs.y - r.z);\n" \
+    "    if (pos.x > cBR.x && pos.y > cBR.y) {\n" \
+    "        d = max(d, length(pos - cBR) - r.z);\n" \
+    "    }\n" \
+    "    vec2 cBL = vec2(-hs.x + r.w, hs.y - r.w);\n" \
+    "    if (pos.x < cBL.x && pos.y > cBL.y) {\n" \
+    "        d = max(d, length(pos - cBL) - r.w);\n" \
+    "    }\n" \
+    "    return d;\n" \
+    "}\n"
+
 static const char* fs_solid_src =
     "#version 300 es\n"
     "precision highp float;\n"
     "precision highp int;\n"
     "uniform sampler2D tex;\n"
+    "uniform vec4 corner_radii;\n"
     "in vec2 uv;\n"
     "in vec4 color;\n"
     "in float params;\n"
     "out vec4 frag_color;\n"
+    GLES_CORNER_SDF_HELPERS
     "void main() {\n"
     "    float radius = floor(params / 4096.0) / 4.0;\n"
     "    float thickness = mod(params, 4096.0) / 4.0;\n"
     "    vec2 uv_to_px = 1.0 / (vec2(fwidth(uv.x), fwidth(uv.y)) + 1e-6);\n"
     "    vec2 half_size = uv_to_px;\n"
     "    vec2 pos = uv * half_size;\n"
-    "    vec2 q = abs(pos) - half_size + vec2(radius);\n"
-    "    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;\n"
+    "    float d;\n"
+    "    if (corner_radii.x + corner_radii.y + corner_radii.z + corner_radii.w > 0.0) {\n"
+    "        d = sd_rounded_box_corners(pos, half_size, corner_radii);\n"
+    "    } else {\n"
+    "        vec2 q = abs(pos) - half_size + vec2(radius);\n"
+    "        d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;\n"
+    "    }\n"
     "    if (thickness > 0.0) {\n"
     "        d = abs(d + thickness * 0.5) - thickness * 0.5;\n"
     "    }\n"
@@ -142,23 +187,40 @@ static const char* fs_shadow_src =
     "precision highp float;\n"
     "precision highp int;\n"
     "uniform sampler2D tex;\n"
+    "uniform vec4 corner_radii;\n"
     "in vec2 uv;\n"
     "in vec4 color;\n"
     "in float params;\n"
     "in vec2 offset;\n"
     "in float spread;\n"
     "out vec4 frag_color;\n"
+    GLES_CORNER_SDF_HELPERS
     "void main() {\n"
     "    float radius = floor(params / 4096.0) / 4.0;\n"
     "    float blur = mod(params, 4096.0) / 4.0;\n"
     "    vec2 uv_to_px = 1.0 / (vec2(fwidth(uv.x), fwidth(uv.y)) + 1e-6);\n"
     "    vec2 half_size = uv_to_px;\n"
     "    vec2 pos = uv * half_size;\n"
-    "    vec2 q = abs(pos) - half_size + vec2(radius + 1.5 * blur);\n"
-    "    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;\n"
-    "    float radius_caster = radius - spread;\n"
-    "    vec2 q_c = abs(pos + offset) - (half_size - spread) + vec2(radius_caster + 1.5 * blur);\n"
-    "    float d_c = length(max(q_c, 0.0)) + min(max(q_c.x, q_c.y), 0.0) - radius_caster;\n"
+    "    float d;\n"
+    "    float d_c;\n"
+    "    if (corner_radii.x + corner_radii.y + corner_radii.z + corner_radii.w > 0.0) {\n"
+    "        vec2 s_hs = max(half_size - vec2(1.5 * blur), vec2(0.0));\n"
+    "        vec2 c_hs = max(half_size - vec2(spread + 1.5 * blur), vec2(0.0));\n"
+    "        vec4 cr_s = vec4(\n"
+    "            (corner_radii.x > 0.0) ? max(corner_radii.x + spread, 0.0) : 0.0,\n"
+    "            (corner_radii.y > 0.0) ? max(corner_radii.y + spread, 0.0) : 0.0,\n"
+    "            (corner_radii.z > 0.0) ? max(corner_radii.z + spread, 0.0) : 0.0,\n"
+    "            (corner_radii.w > 0.0) ? max(corner_radii.w + spread, 0.0) : 0.0\n"
+    "        );\n"
+    "        d = sd_rounded_box_corners(pos, s_hs, cr_s);\n"
+    "        d_c = sd_rounded_box_corners(pos + offset, c_hs, corner_radii);\n"
+    "    } else {\n"
+    "        vec2 q = abs(pos) - half_size + vec2(radius + 1.5 * blur);\n"
+    "        d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;\n"
+    "        float radius_caster = radius - spread;\n"
+    "        vec2 q_c = abs(pos + offset) - (half_size - spread) + vec2(radius_caster + 1.5 * blur);\n"
+    "        d_c = length(max(q_c, 0.0)) + min(max(q_c.x, q_c.y), 0.0) - radius_caster;\n"
+    "    }\n"
     /* Centred falloff: ~50% at the shadow's own edge, decaying over
        +/- one blur radius. Matches a Gaussian of sigma = blur/2, which
        is what the soft and web backends produce. */
@@ -196,18 +258,26 @@ static const char* fs_blur_src =
     "precision highp float;\n"
     "precision highp int;\n"
     "uniform sampler2D tex;\n"
+    "uniform vec4 corner_radii;\n"
     "in vec2 uv;\n"
     "in vec4 color;\n"
     "in float params;\n"
     "out vec4 frag_color;\n"
+    GLES_CORNER_SDF_HELPERS
     "void main() {\n"
     "    float radius = floor(params / 4096.0) / 4.0;\n"
     "    float blur = mod(params, 4096.0) / 4.0;\n"
     "    vec2 uv_to_px = 1.0 / (vec2(fwidth(uv.x), fwidth(uv.y)) + 1e-6);\n"
     "    vec2 half_size = uv_to_px;\n"
     "    vec2 pos = uv * half_size;\n"
-    "    vec2 q = abs(pos) - half_size + vec2(radius + 1.5 * blur);\n"
-    "    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;\n"
+    "    float d;\n"
+    "    if (corner_radii.x + corner_radii.y + corner_radii.z + corner_radii.w > 0.0) {\n"
+    "        vec2 b_hs = max(half_size - vec2(1.5 * blur), vec2(0.0));\n"
+    "        d = sd_rounded_box_corners(pos, b_hs, corner_radii);\n"
+    "    } else {\n"
+    "        vec2 q = abs(pos) - half_size + vec2(radius + 1.5 * blur);\n"
+    "        d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;\n"
+    "    }\n"
     // Guarded: smoothstep with identical edges is undefined,
     // and a sub-quarter-pixel blur packs to exactly 0.
     "    float b_half = max(1.0, blur);\n"
@@ -254,6 +324,7 @@ static const char* fs_gradient_src =
     // Stops 4-7. Constant across the quad, so reading the uniform in
     // the fragment stage beats four more varyings carrying it there.
     "uniform mat4 tm2;\n"
+    "uniform vec4 corner_radii;\n"
     "in vec2 uv;\n"
     "in vec4 color;\n"
     "in float params;\n"
@@ -262,6 +333,7 @@ static const char* fs_gradient_src =
     "in vec4 axis;\n"
     "in vec4 meta;\n"
     "out vec4 frag_color;\n"
+    GLES_CORNER_SDF_HELPERS
     "float random(vec2 coords) {\n"
     "    return fract(sin(dot(coords.xy, vec2(12.9898,78.233))) * 43758.5453);\n"
     "}\n"
@@ -280,8 +352,13 @@ static const char* fs_gradient_src =
     "    float grad_type = meta.z;\n"
     "    int stop_count = int(meta.w);\n"
     "    vec2 pos = uv * vec2(hw, hh);\n"
-    "    vec2 q = abs(pos) - vec2(hw, hh) + vec2(radius);\n"
-    "    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;\n"
+    "    float d;\n"
+    "    if (corner_radii.x + corner_radii.y + corner_radii.z + corner_radii.w > 0.0) {\n"
+    "        d = sd_rounded_box_corners(pos, vec2(hw, hh), corner_radii);\n"
+    "    } else {\n"
+    "        vec2 q = abs(pos) - vec2(hw, hh) + vec2(radius);\n"
+    "        d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;\n"
+    "    }\n"
     "    float grad_len = length(vec2(dFdx(d), dFdy(d)));\n"
     "    d = d / max(grad_len, 0.001);\n"
     "    float sdf_alpha = 1.0 - smoothstep(-0.59, 0.59, d);\n"
@@ -349,17 +426,24 @@ static const char* fs_image_clip_src =
     "precision highp float;\n"
     "precision highp int;\n"
     "uniform sampler2D tex;\n"
+    "uniform vec4 corner_radii;\n"
     "in vec2 uv;\n"
     "in vec4 color;\n"
     "in float params;\n"
     "out vec4 frag_color;\n"
+    GLES_CORNER_SDF_HELPERS
     "void main() {\n"
     "    float radius = floor(params / 4096.0) / 4.0;\n"
     "    vec2 uv_to_px = 1.0 / (vec2(fwidth(uv.x), fwidth(uv.y)) + 1e-6);\n"
     "    vec2 half_size = uv_to_px;\n"
     "    vec2 pos = uv * half_size;\n"
-    "    vec2 q = abs(pos) - half_size + vec2(radius);\n"
-    "    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;\n"
+    "    float d;\n"
+    "    if (corner_radii.x + corner_radii.y + corner_radii.z + corner_radii.w > 0.0) {\n"
+    "        d = sd_rounded_box_corners(pos, half_size, corner_radii);\n"
+    "    } else {\n"
+    "        vec2 q = abs(pos) - half_size + vec2(radius);\n"
+    "        d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;\n"
+    "    }\n"
     "    float grad_len = length(vec2(dFdx(d), dFdy(d)));\n"
     "    d = d / max(grad_len, 0.001);\n"
     "    float alpha = 1.0 - smoothstep(-0.59, 0.59, d);\n"
@@ -507,17 +591,24 @@ static const char* fs_stencil_src =
     "precision highp float;\n"
     "precision highp int;\n"
     "uniform sampler2D tex;\n"
+    "uniform vec4 corner_radii;\n"
     "in vec2 uv;\n"
     "in vec4 color;\n"
     "in float params;\n"
     "out vec4 frag_color;\n"
+    GLES_CORNER_SDF_HELPERS
     "void main() {\n"
     "    float radius = floor(params / 4096.0) / 4.0;\n"
     "    vec2 uv_to_px = 1.0 / (vec2(fwidth(uv.x), fwidth(uv.y)) + 1e-6);\n"
     "    vec2 half_size = uv_to_px;\n"
     "    vec2 pos = uv * half_size;\n"
-    "    vec2 q = abs(pos) - half_size + vec2(radius);\n"
-    "    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;\n"
+    "    float d;\n"
+    "    if (corner_radii.x + corner_radii.y + corner_radii.z + corner_radii.w > 0.0) {\n"
+    "        d = sd_rounded_box_corners(pos, half_size, corner_radii);\n"
+    "    } else {\n"
+    "        vec2 q = abs(pos) - half_size + vec2(radius);\n"
+    "        d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;\n"
+    "    }\n"
     "    float grad_len = length(vec2(dFdx(d), dFdy(d)));\n"
     "    d = d / max(grad_len, 0.001);\n"
     "    float alpha = 1.0 - smoothstep(-0.59, 0.59, d);\n"
@@ -684,6 +775,8 @@ int glesInit(void) {
         // to -1 and glesSetTM2 skips them.
         _tm2Locs[i] =
             glGetUniformLocation(_programs[i], "tm2");
+        _cornersLocs[i] =
+            glGetUniformLocation(_programs[i], "corner_radii");
     }
 
     // Create quad VAO/VBO/IBO.
@@ -831,6 +924,14 @@ void glesSetTM(const float* m) {
 void glesSetTM2(const float* m) {
     // Custom programs declare no tm2 uniform.
     setMat4Uniform(_tm2Locs, NULL, m);
+}
+
+void glesSetCornerRadii(const float* cr) {
+    if (!cr || _curPipeline < 0 || _curPipeline >= PIPE_COUNT) return;
+    GLint loc = _cornersLocs[_curPipeline];
+    if (loc >= 0) {
+        glUniform4fv(loc, 1, cr);
+    }
 }
 
 void glesSetBuiltins(const float* m) {

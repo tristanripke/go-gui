@@ -134,10 +134,12 @@ const (
 )
 
 type clipRegion struct {
-	kind   clipKind
-	x, y   float32
-	w, h   float32
-	radius float32
+	kind       clipKind
+	x, y       float32
+	w, h       float32
+	radius     float32
+	corners    [4]float32
+	hasCorners bool
 	// level is len(brackets) when a stencil clip began: it is replayed
 	// under the brackets that were open then.
 	level int

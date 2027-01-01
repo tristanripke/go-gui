@@ -6,6 +6,7 @@ import (
 	"math"
 
 	"github.com/go-gui-org/go-gui/gui"
+	"github.com/go-gui-org/go-gui/gui/backend/internal/gpu"
 )
 
 // shadowOffscreenPx is the shift used when the source's device bounds
@@ -122,9 +123,19 @@ func (b *Backend) drawShadow(r *gui.RenderCmd) {
 		2*shadowClipExtent, 2*shadowClipExtent)
 	b.ctx2d.Call("setTransform", ds0*b.xfCur[0], ds0*b.xfCur[1],
 		ds0*b.xfCur[2], ds0*b.xfCur[3], ds0*b.xfCur[4], ds0*b.xfCur[5])
-	b.roundedRectPath(float64(r.X), float64(r.Y),
-		float64(r.W), float64(r.H),
-		float64(r.Radius))
+	hasCorners := r.HasCornerRadii()
+	if hasCorners {
+		b.roundedRectCornersPath(float64(r.X), float64(r.Y),
+			float64(r.W), float64(r.H),
+			[4]float64{
+				float64(r.CornerRadii[0]), float64(r.CornerRadii[1]),
+				float64(r.CornerRadii[2]), float64(r.CornerRadii[3]),
+			})
+	} else {
+		b.roundedRectPath(float64(r.X), float64(r.Y),
+			float64(r.W), float64(r.H),
+			float64(r.Radius))
+	}
 	b.ctx2d.Call("clip", "evenodd")
 
 	// Canvas has no native shadow spread; the source shape is
@@ -137,7 +148,9 @@ func (b *Backend) drawShadow(r *gui.RenderCmd) {
 		b.setFillColor(r.Color)
 		x := r.X + r.OffsetX - s
 		y := r.Y + r.OffsetY - s
-		if r.Radius > 0 {
+		if hasCorners {
+			b.fillRoundedRectCorners(x, y, r.W+2*s, r.H+2*s, gpu.InflateCornerRadii(r.CornerRadii, s))
+		} else if r.Radius > 0 {
 			b.fillRoundedRect(x, y, r.W+2*s, r.H+2*s, r.Radius+s)
 		} else {
 			b.ctx2d.Call("fillRect",
@@ -176,7 +189,9 @@ func (b *Backend) drawShadow(r *gui.RenderCmd) {
 	// Opaque source so shadow opacity = shadowColor alpha alone,
 	// not multiplied by fill alpha.
 	b.ctx2d.Set("fillStyle", "#000")
-	if r.Radius > 0 {
+	if hasCorners {
+		b.fillRoundedRectCorners(r.X-s, r.Y-s, r.W+2*s, r.H+2*s, gpu.InflateCornerRadii(r.CornerRadii, s))
+	} else if r.Radius > 0 {
 		b.fillRoundedRect(r.X-s, r.Y-s, r.W+2*s, r.H+2*s, r.Radius+s)
 	} else {
 		b.ctx2d.Call("fillRect",

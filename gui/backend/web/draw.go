@@ -162,14 +162,16 @@ func (b *Backend) drawClip(r *gui.RenderCmd) {
 
 func (b *Backend) beginStencilClip(r *gui.RenderCmd) {
 	b.clipStack = append(b.clipStack, clipRegion{
-		kind:   clipKindStencil,
-		x:      r.X,
-		y:      r.Y,
-		w:      r.W,
-		h:      r.H,
-		radius: r.Radius,
-		level:  len(b.brackets),
-		xf:     b.xfCur,
+		kind:       clipKindStencil,
+		x:          r.X,
+		y:          r.Y,
+		w:          r.W,
+		h:          r.H,
+		radius:     r.Radius,
+		corners:    r.CornerRadii,
+		hasCorners: r.HasCornerRadii(),
+		level:      len(b.brackets),
+		xf:         b.xfCur,
 	})
 	b.rebuildClipStack()
 }
@@ -247,7 +249,15 @@ func (b *Backend) pushClip(c clipRegion) {
 	b.stateDepth++
 	b.setCanvasTransform(c.xf)
 	b.ctx2d.Call("beginPath")
-	if c.kind == clipKindStencil && c.radius > 0 {
+	if c.kind == clipKindStencil && c.hasCorners {
+		b.roundedRectCornersPath(
+			float64(c.x), float64(c.y),
+			float64(c.w), float64(c.h),
+			[4]float64{
+				float64(c.corners[0]), float64(c.corners[1]),
+				float64(c.corners[2]), float64(c.corners[3]),
+			})
+	} else if c.kind == clipKindStencil && c.radius > 0 {
 		b.roundedRectPath(
 			float64(c.x), float64(c.y),
 			float64(c.w), float64(c.h),
@@ -301,7 +311,9 @@ func (b *Backend) drawRect(r *gui.RenderCmd) {
 	}
 	b.setFillColor(r.Color)
 	x, y, w, h := b.snapLogical(r.X, r.Y, r.W, r.H)
-	if r.Radius > 0 {
+	if r.HasCornerRadii() {
+		b.fillRoundedRectCorners(x, y, w, h, r.CornerRadii)
+	} else if r.Radius > 0 {
 		b.fillRoundedRect(x, y, w, h, r.Radius)
 	} else {
 		b.ctx2d.Call("fillRect",
@@ -327,7 +339,14 @@ func (b *Backend) drawStrokeRect(r *gui.RenderCmd) {
 	b.ctx2d.Set("lineWidth", float64(lw))
 	ix, iy := float64(x+lw/2), float64(y+lw/2)
 	iw, ih := float64(w-lw), float64(h-lw)
-	if r.Radius > 0 {
+	if r.HasCornerRadii() {
+		clamped := gpu.ClampCornerRadii(w, h, r.CornerRadii)
+		ic := gpu.InsetCornerRadii(clamped, lw/2)
+		b.ctx2d.Call("beginPath")
+		b.roundedRectCornersPath(ix, iy, iw, ih,
+			[4]float64{float64(ic[0]), float64(ic[1]), float64(ic[2]), float64(ic[3])})
+		b.ctx2d.Call("stroke")
+	} else if r.Radius > 0 {
 		b.ctx2d.Call("beginPath")
 		b.roundedRectPath(ix, iy, iw, ih, float64(max(r.Radius-lw/2, 0)))
 		b.ctx2d.Call("stroke")
@@ -424,9 +443,15 @@ func (b *Backend) drawBlur(r *gui.RenderCmd) {
 		b.ctx2d.Set("filter", "blur("+ftoaGeneral(px)+"px)")
 	}
 	b.setFillColor(r.Color)
-	b.ctx2d.Call("fillRect",
-		float64(r.X), float64(r.Y),
-		float64(r.W), float64(r.H))
+	if r.HasCornerRadii() {
+		b.fillRoundedRectCorners(r.X, r.Y, r.W, r.H, r.CornerRadii)
+	} else if r.Radius > 0 {
+		b.fillRoundedRect(r.X, r.Y, r.W, r.H, r.Radius)
+	} else {
+		b.ctx2d.Call("fillRect",
+			float64(r.X), float64(r.Y),
+			float64(r.W), float64(r.H))
+	}
 	b.ctx2d.Call("restore")
 }
 
@@ -468,7 +493,15 @@ func (b *Backend) drawGradient(r *gui.RenderCmd) {
 
 	b.ctx2d.Set("fillStyle", grad)
 	x, y, w, h := b.snapLogical(r.X, r.Y, r.W, r.H)
-	if r.Radius > 0 {
+	if r.HasCornerRadii() {
+		b.ctx2d.Call("beginPath")
+		b.roundedRectCornersPath(float64(x), float64(y), float64(w), float64(h),
+			[4]float64{
+				float64(r.CornerRadii[0]), float64(r.CornerRadii[1]),
+				float64(r.CornerRadii[2]), float64(r.CornerRadii[3]),
+			})
+		b.ctx2d.Call("fill")
+	} else if r.Radius > 0 {
 		b.ctx2d.Call("beginPath")
 		b.roundedRectPath(float64(x), float64(y), float64(w), float64(h),
 			float64(r.Radius))
@@ -518,26 +551,20 @@ func (b *Backend) drawImage(r *gui.RenderCmd) {
 	if !ok {
 		return
 	}
+	hasCorners := r.HasCornerRadii()
 	// Fill background, rounded as the image is.
 	if r.Color.A > 0 {
 		b.setFillColor(r.Color)
-		if r.ClipRadius > 0 {
+		switch {
+		case hasCorners:
+			b.fillRoundedRectCorners(r.X, r.Y, r.W, r.H, r.CornerRadii)
+		case r.ClipRadius > 0:
 			b.fillRoundedRect(r.X, r.Y, r.W, r.H, r.ClipRadius)
-		} else {
-			b.ctx2d.Call("fillRect",
-				float64(r.X), float64(r.Y),
-				float64(r.W), float64(r.H))
+		default:
+			b.ctx2d.Call("fillRect", float64(r.X), float64(r.Y), float64(r.W), float64(r.H))
 		}
 	}
-	if r.ClipRadius > 0 {
-		b.ctx2d.Call("save")
-		b.ctx2d.Call("beginPath")
-		b.roundedRectPath(
-			float64(r.X), float64(r.Y),
-			float64(r.W), float64(r.H),
-			float64(r.ClipRadius))
-		b.ctx2d.Call("clip")
-	}
+	clipped := b.clipRectRadii(r.X, r.Y, r.W, r.H, r.ClipRadius, r.CornerRadii, hasCorners)
 	// Opacity rides globalAlpha so faded/disabled images blend
 	// like every other backend's texel tint.
 	alphaSet := false
@@ -564,7 +591,7 @@ func (b *Backend) drawImage(r *gui.RenderCmd) {
 	if alphaSet {
 		b.ctx2d.Set("globalAlpha", 1)
 	}
-	if r.ClipRadius > 0 {
+	if clipped {
 		b.ctx2d.Call("restore")
 	}
 }

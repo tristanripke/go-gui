@@ -283,10 +283,11 @@ type ContainerCfg struct {
 	Padding Padding
 
 	// Layout
-	Spacing    Spacing
-	SizeBorder Border
-	Radius     Radius
-	Opacity    Opt[float32]
+	Spacing     Spacing
+	SizeBorder  Border
+	Radius      Radius
+	CornerRadii CornerRadii
+	Opacity     Opt[float32]
 	// Transform moves, turns, scales or skews how the container and
 	// everything in it is drawn. Layout
 	// ignores it: the container keeps its place, and so do its

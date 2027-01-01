@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/go-gui-org/go-gui/gui"
+	"github.com/go-gui-org/go-gui/gui/backend/internal/gpu"
 )
 
 // blurExpand is how far past its own box a blurred shape can paint,
@@ -86,8 +87,20 @@ func (r *renderer) softRoundRect(cmd *gui.RenderCmd, offX, offY float32,
 		return
 	}
 
-	mask := r.coverageRoundRect(&r.maskPix, region,
-		x-spread, y-spread, w+2*spread, h+2*spread, rad+spread)
+	hasCorners := cmd.HasCornerRadii()
+	var corners [4]float32
+	if hasCorners {
+		corners = gpu.ScaleCornerRadii(cmd.CornerRadii, s)
+	}
+	var mask *image.Alpha
+	if hasCorners {
+		mask = r.coverageRoundRectCorners(&r.maskPix, region,
+			x-spread, y-spread, w+2*spread, h+2*spread,
+			gpu.InflateCornerRadii(corners, spread))
+	} else {
+		mask = r.coverageRoundRect(&r.maskPix, region,
+			x-spread, y-spread, w+2*spread, h+2*spread, rad+spread)
+	}
 	if mask == nil {
 		return
 	}
@@ -98,8 +111,14 @@ func (r *renderer) softRoundRect(cmd *gui.RenderCmd, offX, offY float32,
 		// Erase the shadow where the caster covers it: the caster is
 		// the un-offset rect, and the shader's smoothstep(-1, 0, d_c)
 		// is a coverage complement.
-		caster := r.coverageRoundRect(&r.maskPix2, region,
-			cmd.X*s, cmd.Y*s, w, h, rad)
+		var caster *image.Alpha
+		if hasCorners {
+			caster = r.coverageRoundRectCorners(&r.maskPix2, region,
+				cmd.X*s, cmd.Y*s, w, h, corners)
+		} else {
+			caster = r.coverageRoundRect(&r.maskPix2, region,
+				cmd.X*s, cmd.Y*s, w, h, rad)
+		}
 		if caster != nil {
 			subtractCoverage(mask, caster)
 		}

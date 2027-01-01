@@ -132,6 +132,7 @@ func (b *Renderer) drawRect(r *gui.RenderCmd) {
 	x, y, w, h := gpu.SnapRect(r.X, r.Y, r.W, r.H, s)
 	b.ctx.setPipeline(pipeSolid)
 	b.ctx.setMVP(&b.mvp)
+	b.ctx.setFragmentCorners(gpu.ClampCornerRadii(w, h, gpu.ScaleCornerRadii(r.CornerRadii, s)))
 	verts := gpu.BuildQuad(x, y, w, h,
 		r.Color, r.Radius*s, 0)
 	b.drawQuad(verts)
@@ -142,6 +143,7 @@ func (b *Renderer) drawStrokeRect(r *gui.RenderCmd) {
 	x, y, w, h := gpu.SnapRect(r.X, r.Y, r.W, r.H, s)
 	b.ctx.setPipeline(pipeSolid)
 	b.ctx.setMVP(&b.mvp)
+	b.ctx.setFragmentCorners(gpu.ClampCornerRadii(w, h, gpu.ScaleCornerRadii(r.CornerRadii, s)))
 	verts := gpu.BuildQuad(x, y, w, h,
 		r.Color, r.Radius*s, gpu.SnapThickness(r.Thickness, s))
 	b.drawQuad(verts)
@@ -155,6 +157,7 @@ func (b *Renderer) drawCircle(r *gui.RenderCmd) {
 	rad := r.Radius * s
 	b.ctx.setPipeline(pipeSolid)
 	b.ctx.setMVP(&b.mvp)
+	b.ctx.setFragmentCorners([4]float32{})
 	verts := gpu.BuildQuad(
 		(r.X-r.Radius)*s,
 		(r.Y-r.Radius)*s,
@@ -191,6 +194,7 @@ func (b *Renderer) drawLine(r *gui.RenderCmd) {
 
 	b.ctx.setPipeline(pipeSolid)
 	b.ctx.setMVP(&b.mvp)
+	b.ctx.setFragmentCorners([4]float32{})
 	b.drawQuad(verts)
 }
 
@@ -215,6 +219,7 @@ func (b *Renderer) drawShadow(r *gui.RenderCmd) {
 
 	b.ctx.setPipeline(pipeShadow)
 	b.ctx.setMVP(&b.mvp)
+	b.ctx.setFragmentCorners(gpu.ScaleCornerRadii(r.CornerRadii, s))
 
 	tm := gpu.IdentityTM()
 	tm[12] = r.OffsetX * s
@@ -234,6 +239,7 @@ func (b *Renderer) drawBlur(r *gui.RenderCmd) {
 
 	b.ctx.setPipeline(pipeBlur)
 	b.ctx.setMVP(&b.mvp)
+	b.ctx.setFragmentCorners(gpu.ClampCornerRadii(r.W*s, r.H*s, gpu.ScaleCornerRadii(r.CornerRadii, s)))
 	tm := gpu.IdentityTM()
 	b.setTM(tm)
 
@@ -269,6 +275,7 @@ func (b *Renderer) drawGradient(w *gui.Window, r *gui.RenderCmd) {
 	b.setTM(tm)
 	b.tm2 = tm2
 	b.ctx.setFragment0(&b.tm2)
+	b.ctx.setFragmentCorners(gpu.ClampCornerRadii(width, h, gpu.ScaleCornerRadii(r.CornerRadii, s)))
 
 	verts := gpu.BuildQuad(x, y, width, h, gui.White, rad, 0)
 	b.drawQuad(verts)
@@ -283,6 +290,7 @@ func (b *Renderer) drawGradientBorder(r *gui.RenderCmd) {
 	strips := gpu.SnapBorderStrips(r.X, r.Y, r.W, r.H, r.Thickness, s)
 	b.ctx.setPipeline(pipeSolid)
 	b.ctx.setMVP(&b.mvp)
+	b.ctx.setFragmentCorners([4]float32{})
 	for i := range 4 {
 		rc := &rects[i]
 		st := &strips[i]
@@ -311,16 +319,20 @@ func (b *Renderer) drawImage(r *gui.RenderCmd) {
 	w := r.W * s
 	h := r.H * s
 
+	corners := gpu.ClampCornerRadii(w, h, gpu.ScaleCornerRadii(r.CornerRadii, s))
+
 	// Fill background, rounded as the image is.
 	if r.Color.A > 0 {
 		b.ctx.setPipeline(pipeSolid)
 		b.ctx.setMVP(&b.mvp)
+		b.ctx.setFragmentCorners(corners)
 		verts := gpu.BuildQuad(x, y, w, h, r.Color, r.ClipRadius*s, 0)
 		b.drawQuad(verts)
 	}
 
 	b.ctx.setPipeline(pipeImageClip)
 	b.ctx.setMVP(&b.mvp)
+	b.ctx.setFragmentCorners(corners)
 	b.ctx.bindTexture(int(tex.id))
 
 	// Opacity rides the vertex color: fs_image_clip multiplies
@@ -497,6 +509,7 @@ func (b *Renderer) drawSvg(r *gui.RenderCmd) {
 
 	b.ctx.setPipeline(pipeSolid)
 	b.ctx.setMVP(&b.mvp)
+	b.ctx.setFragmentCorners([4]float32{})
 	b.ctx.drawTriangles(unsafe.Pointer(&verts[0]), numVerts)
 }
 
@@ -640,6 +653,7 @@ func (b *Renderer) beginStencilClip(r *gui.RenderCmd) {
 	s := b.dpiScale
 	b.ctx.setPipeline(pipeSolid)
 	b.ctx.setMVP(&b.mvp)
+	b.ctx.setFragmentCorners(gpu.ClampCornerRadii(r.W*s, r.H*s, gpu.ScaleCornerRadii(r.CornerRadii, s)))
 	verts := gpu.BuildQuad(r.X*s, r.Y*s, r.W*s, r.H*s,
 		gui.White, r.Radius*s, 0)
 	b.quad = verts
@@ -651,6 +665,7 @@ func (b *Renderer) beginStencilClip(r *gui.RenderCmd) {
 
 func (b *Renderer) endStencilClip(r *gui.RenderCmd) {
 	s := b.dpiScale
+	b.ctx.setFragmentCorners(gpu.ClampCornerRadii(r.W*s, r.H*s, gpu.ScaleCornerRadii(r.CornerRadii, s)))
 	verts := gpu.BuildQuad(r.X*s, r.Y*s, r.W*s, r.H*s,
 		gui.White, r.Radius*s, 0)
 	b.quad = verts

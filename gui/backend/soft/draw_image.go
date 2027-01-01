@@ -9,6 +9,7 @@ import (
 	"golang.org/x/image/vector"
 
 	"github.com/go-gui-org/go-gui/gui"
+	"github.com/go-gui-org/go-gui/gui/backend/internal/gpu"
 	"github.com/go-gui-org/go-gui/gui/backend/internal/imgload"
 	"github.com/go-gui-org/go-gui/gui/backend/internal/memtex"
 	"github.com/go-gui-org/go-gui/gui/backend/internal/texcache"
@@ -159,10 +160,19 @@ func (r *renderer) drawImage(cmd *gui.RenderCmd) {
 	region := r.buf.region(x, y, w, h)
 
 	rad := cmd.ClipRadius * s
+	hasCorners := cmd.HasCornerRadii()
+	var corners [4]float32
+	if hasCorners {
+		corners = gpu.ScaleCornerRadii(cmd.CornerRadii, s)
+	}
 	if cmd.Color.A > 0 {
 		r.buf.fillPath(region, r.buf.solid(cmd.Color),
 			func(z *vector.Rasterizer, ox, oy float32) {
-				pathRoundRect(z, ox, oy, x, y, w, h, rad, false)
+				if hasCorners {
+					pathRoundRectCorners(z, ox, oy, x, y, w, h, corners, false)
+				} else {
+					pathRoundRect(z, ox, oy, x, y, w, h, rad, false)
+				}
 			})
 	}
 
@@ -186,7 +196,11 @@ func (r *renderer) drawImage(cmd *gui.RenderCmd) {
 	is.nearest = cmd.ImageFilter == gui.ImageFilterNearest
 	r.buf.fillPath(region, is,
 		func(z *vector.Rasterizer, ox, oy float32) {
-			pathRoundRect(z, ox, oy, x, y, w, h, rad, false)
+			if hasCorners {
+				pathRoundRectCorners(z, ox, oy, x, y, w, h, corners, false)
+			} else {
+				pathRoundRect(z, ox, oy, x, y, w, h, rad, false)
+			}
 		})
 	// The scratch sampler outlives the draw; drop its image so an entry
 	// the bounded image cache evicts (#1239, #1230) is not kept alive here.

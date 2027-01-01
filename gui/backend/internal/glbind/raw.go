@@ -61,6 +61,7 @@ var (
 	addrStencilOp               uintptr
 	addrTexSubImage2D           uintptr
 	addrUniform1i               uintptr
+	addrUniform4fv              uintptr
 	addrUniformMatrix4fv        uintptr
 	addrUseProgram              uintptr
 	addrVertexAttribPointer     uintptr

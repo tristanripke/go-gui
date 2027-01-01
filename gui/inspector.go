@@ -201,14 +201,15 @@ func inspectorInjectWireframe(w *Window) {
 	// the window rather than the installed frame cache.
 	insp := w.Theme().inspectorStyle
 	emitRenderer(RenderCmd{
-		Kind:      RenderStrokeRect,
-		X:         shape.X,
-		Y:         shape.Y,
-		W:         shape.Width,
-		H:         shape.Height,
-		Radius:    shape.Radius,
-		Color:     insp.colorWireframe,
-		Thickness: 2,
+		Kind:        RenderStrokeRect,
+		X:           shape.X,
+		Y:           shape.Y,
+		W:           shape.Width,
+		H:           shape.Height,
+		Radius:      shape.Radius,
+		CornerRadii: shapeCornerRadii(shape),
+		Color:       insp.colorWireframe,
+		Thickness:   2,
 	}, w)
 
 	if shape.Padding.IsNone() && shape.SizeBorder == 0 {

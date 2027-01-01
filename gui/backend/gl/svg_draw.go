@@ -120,6 +120,7 @@ func (b *Backend) flushSvg() {
 		return
 	}
 	b.usePipeline(&b.pipelines.solid)
+	b.setCornerRadii(&b.pipelines.solid, [4]float32{})
 	b.uploadSvgVerts(b.svgVerts)
 	b.svgVerts = b.svgVerts[:0]
 	b.svgFlushes++

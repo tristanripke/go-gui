@@ -51,15 +51,16 @@ type vchunk struct {
 // encState is what the encoder has bound. A new encoder starts with
 // nothing known (the zero value), so every setter sends once.
 type encState struct {
-	pipe     objc.ID
-	mvpOK    bool
-	tmOK     bool
-	frag0OK  bool
-	scissor  [4]uint
-	scissOK  bool
-	tex0     objc.ID
-	sampler  objc.ID
-	channels [4]objc.ID
+	pipe      objc.ID
+	mvpOK     bool
+	tmOK      bool
+	frag0OK   bool
+	cornersOK bool
+	scissor   [4]uint
+	scissOK   bool
+	tex0      objc.ID
+	sampler   objc.ID
+	channels  [4]objc.ID
 	// vbuf is the buffer bound at vertex index 0 by setVertexBuffer, or
 	// 0 when setVertexBytes wrote there last.
 	vbuf objc.ID
@@ -163,6 +164,7 @@ type metalCtx struct {
 	// Scratch for arguments that go by pointer. The bound values of the
 	// cached setters are kept here too.
 	mvp, tm, frag0, scratch [16]float32
+	corners                 [4]float32
 	quadVerts               [4 * 9]float32
 	// probeVerts holds the edge coverage probe triangle. Its address
 	// reaches Metal as a uintptr, which does not keep a stack local in
@@ -607,6 +609,11 @@ func (c *metalCtx) newEncoder(rpd objc.ID, w, h int) objc.ID {
 	// aggregate. A struct over 16 bytes goes by pointer.
 	msg(enc, rsel.setViewport, ptr(&c.viewport))
 	msg(enc, rsel.setFragmentSamplerStateAtIndex, uintptr(c.sampler), 0)
+	// Always bind a valid 16-byte default at fragment buffer(1) so any
+	// pipeline declaring [[buffer(1)]] (corner_radii) is safe under Metal
+	// validation even before setFragmentCorners is explicitly called.
+	c.corners = [4]float32{}
+	msg(enc, rsel.setFragmentBytes, ptr(&c.corners), 16, 1)
 	return enc
 }
 
@@ -650,7 +657,7 @@ func (c *metalCtx) beginMainEncoder(r, g, b, a float64, clear bool) {
 		}
 	}
 	c.enc = c.newEncoder(rpd, c.viewW, c.viewH)
-	c.st = encState{}
+	c.st = encState{cornersOK: c.enc != 0}
 	// A truncated command list can end a frame inside a filter.
 	c.filterActive = false
 }

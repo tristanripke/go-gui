@@ -32,21 +32,80 @@ func renderImage(shape *Shape, clip drawClip, w *Window) {
 		surface = shape.fx.imageSurface
 		w.pixelSurfaces.drew = true
 	}
+	clipRad, clipCorners := imageClipRadii(shape, w.clipRadius, w.clipCornerRadii)
 	emitRenderer(RenderCmd{
-		Kind:       RenderImage,
-		X:          shape.X,
-		Y:          shape.Y,
-		W:          shape.Width,
-		H:          shape.Height,
-		Color:      bgColor,
-		Resource:   shape.Resource,
-		Surface:    surface,
-		ClipRadius: imageClipRadius(shape, w.clipRadius),
-		Opacity:    imageAlpha(shape.Opacity, shape.Disabled),
+		Kind:        RenderImage,
+		X:           shape.X,
+		Y:           shape.Y,
+		W:           shape.Width,
+		H:           shape.Height,
+		Color:       bgColor,
+		Resource:    shape.Resource,
+		Surface:     surface,
+		ClipRadius:  clipRad,
+		CornerRadii: clipCorners,
+		Opacity:     imageAlpha(shape.Opacity, shape.Disabled),
 		// known() maps a value no backend knows to linear, as
 		// DrawContext does, so a backend only tests for nearest.
 		ImageFilter: shape.imageFilter.known(),
 	}, w)
+}
+
+// imageClipRadii returns the uniform clip radius or per-corner clip radii
+// for an image, combining its own radius with an ancestor clipping container's
+// uniform or per-corner radius.
+func imageClipRadii(
+	shape *Shape, parentRadius float32, parentCorners [4]float32,
+) (float32, [4]float32) {
+	ownCorners := shapeCornerRadii(shape)
+	if ownCorners == ([4]float32{}) && parentCorners == ([4]float32{}) {
+		return imageClipRadius(shape, parentRadius), [4]float32{}
+	}
+	if ownCorners == ([4]float32{}) && f32IsFinite(shape.Radius) && shape.Radius > 0 {
+		ownCorners = [4]float32{shape.Radius, shape.Radius, shape.Radius, shape.Radius}
+	}
+	if parentCorners == ([4]float32{}) && f32IsFinite(parentRadius) && parentRadius > 0 {
+		parentCorners = [4]float32{parentRadius, parentRadius, parentRadius, parentRadius}
+	}
+	var out [4]float32
+	for i := range 4 {
+		var r float32
+		if f32IsFinite(ownCorners[i]) && ownCorners[i] > 0 {
+			r = ownCorners[i]
+		}
+		if f32IsFinite(parentCorners[i]) && parentCorners[i] > r {
+			r = parentCorners[i]
+		}
+		out[i] = r
+	}
+	// Apply CSS L3 proportional clamping to the image's own dimensions.
+	w, h := shape.Width, shape.Height
+	if f32IsFinite(w) && f32IsFinite(h) && w > 0 && h > 0 {
+		f := float32(1.0)
+		if sum := out[0] + out[1]; sum > 0 {
+			f = f32Min(f, w/sum)
+		}
+		if sum := out[3] + out[2]; sum > 0 {
+			f = f32Min(f, w/sum)
+		}
+		if sum := out[0] + out[3]; sum > 0 {
+			f = f32Min(f, h/sum)
+		}
+		if sum := out[1] + out[2]; sum > 0 {
+			f = f32Min(f, h/sum)
+		}
+		if f < 1.0 {
+			for i := range out {
+				out[i] *= f
+			}
+		}
+	} else {
+		out = [4]float32{}
+	}
+	if !hasDistinctCorners(out) {
+		return out[0], [4]float32{}
+	}
+	return 0, out
 }
 
 // imageClipRadius returns the corner radius of an image: the larger of

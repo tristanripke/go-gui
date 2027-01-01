@@ -142,30 +142,7 @@ func renderLayoutChildren(layout *Layout, bgColor Color, clip drawClip, w *Windo
 		// corner, not the clip. maxEventDepth (256) allows one level
 		// past the cap, which is how this became reachable at all.
 		stencilled := w.stencilDepth < 255
-		// The mask is the area inside the border, with the inner radius
-		// (outer radius less the border). Children sit inside the border,
-		// and a mask with the outer rect lets a child's fill cover the
-		// border at each rounded corner (issue #820). Begin and End use
-		// the same quad: End decrements what Begin incremented.
-		// A non-finite border draws nothing (renderContainer skips it), so
-		// it insets nothing. max(0, NaN) is NaN, which would make every
-		// stencil field NaN and the render guard would drop the mask.
-		sb := layout.Shape.SizeBorder
-		if !f32IsFinite(sb) {
-			sb = 0
-		}
-		sb = max(0, sb)
-		// The body, not the bounds: a group-box title's band sits
-		// outside the border (containerBody). A Circle masks to its
-		// circle.
-		body, radius := contentMask(layout.Shape)
-		stencil := RenderCmd{
-			X:      body.X + sb,
-			Y:      body.Y + sb,
-			W:      max(0, body.Width-2*sb),
-			H:      max(0, body.Height-2*sb),
-			Radius: max(0, radius-sb),
-		}
+		stencil := buildContentStencilCmd(layout.Shape)
 		if stencilled {
 			w.stencilDepth++
 			stencil.Kind = RenderStencilBegin
@@ -194,14 +171,18 @@ func renderLayoutChildren(layout *Layout, bgColor Color, clip drawClip, w *Windo
 		}()
 	}
 
-	// Propagate rounded clip radius to child images. Deferred only
-	// when changed: most shapes are not clipping containers, and an
-	// untouched value needs no restore.
+	// Propagate rounded clip radius (uniform or per-corner) to child
+	// images. Deferred only when changed: most shapes are not clipping
+	// containers, and an untouched value needs no restore.
 	savedClipRadius := w.clipRadius
-	w.clipRadius = resolveClipRadius(savedClipRadius, layout.Shape)
-	if w.clipRadius != savedClipRadius {
+	savedClipCorners := w.clipCornerRadii
+	w.clipRadius, w.clipCornerRadii = resolveClipCornerRadii(
+		savedClipRadius, savedClipCorners, layout.Shape,
+	)
+	if w.clipRadius != savedClipRadius || w.clipCornerRadii != savedClipCorners {
 		defer func() {
 			w.clipRadius = savedClipRadius
+			w.clipCornerRadii = savedClipCorners
 		}()
 	}
 
@@ -496,12 +477,13 @@ func renderContainer(shape *Shape, _ Color, clip drawClip, w *Window) {
 		}
 	case hasFX && fx.Gradient != nil:
 		emitRenderer(RenderCmd{
-			Kind:   RenderGradient,
-			X:      body.X,
-			Y:      body.Y,
-			W:      body.Width,
-			H:      body.Height,
-			Radius: shape.Radius,
+			Kind:        RenderGradient,
+			X:           body.X,
+			Y:           body.Y,
+			W:           body.Width,
+			H:           body.Height,
+			Radius:      shape.Radius,
+			CornerRadii: shapeCornerRadii(shape),
 			Gradient: dimmedGradient(fx.Gradient,
 				shape.Opacity, shape.Disabled),
 		}, w)
@@ -514,14 +496,15 @@ func renderContainer(shape *Shape, _ Color, clip drawClip, w *Window) {
 			c = dimAlpha(c)
 		}
 		emitRenderer(RenderCmd{
-			Kind:       RenderBlur,
-			X:          body.X,
-			Y:          body.Y,
-			W:          body.Width,
-			H:          body.Height,
-			Radius:     shape.Radius,
-			BlurRadius: fx.BlurRadius,
-			Color:      c,
+			Kind:        RenderBlur,
+			X:           body.X,
+			Y:           body.Y,
+			W:           body.Width,
+			H:           body.Height,
+			Radius:      shape.Radius,
+			CornerRadii: shapeCornerRadii(shape),
+			BlurRadius:  fx.BlurRadius,
+			Color:       c,
 		}, w)
 	default:
 		// A BorderGradient used to take this branch in place of the
@@ -544,17 +527,18 @@ func emitBoxShadow(shape *Shape, body drawClip, sh *BoxShadow, w *Window) {
 		return
 	}
 	emitRenderer(RenderCmd{
-		Kind:       RenderShadow,
-		X:          body.X,
-		Y:          body.Y,
-		W:          body.Width,
-		H:          body.Height,
-		Radius:     shape.Radius,
-		BlurRadius: sh.BlurRadius,
-		Spread:     sh.Spread,
-		Color:      dimColor(sh.Color, shape.Opacity, shape.Disabled),
-		OffsetX:    sh.OffsetX,
-		OffsetY:    sh.OffsetY,
+		Kind:        RenderShadow,
+		X:           body.X,
+		Y:           body.Y,
+		W:           body.Width,
+		H:           body.Height,
+		Radius:      shape.Radius,
+		CornerRadii: shapeCornerRadii(shape),
+		BlurRadius:  sh.BlurRadius,
+		Spread:      sh.Spread,
+		Color:       dimColor(sh.Color, shape.Opacity, shape.Disabled),
+		OffsetX:     sh.OffsetX,
+		OffsetY:     sh.OffsetY,
 	}, w)
 }
 
@@ -577,14 +561,15 @@ func renderRectangleFill(shape *Shape, clip drawClip, w *Window) {
 	}
 	if c.A > 0 && rectsOverlap(dr, clip) {
 		emitRenderer(RenderCmd{
-			Kind:   RenderRect,
-			X:      dr.X,
-			Y:      dr.Y,
-			W:      dr.Width,
-			H:      dr.Height,
-			Color:  c,
-			Fill:   true,
-			Radius: shape.Radius,
+			Kind:        RenderRect,
+			X:           dr.X,
+			Y:           dr.Y,
+			W:           dr.Width,
+			H:           dr.Height,
+			Color:       c,
+			Fill:        true,
+			Radius:      shape.Radius,
+			CornerRadii: shapeCornerRadii(shape),
 		}, w)
 	}
 }
@@ -602,15 +587,20 @@ func renderShapeBorder(shape *Shape, dr drawClip, radius float32, w *Window) {
 	if !(shape.SizeBorder > 0) {
 		return
 	}
+	var corners [4]float32
+	if shape.shapeType != shapeCircle {
+		corners = shapeCornerRadii(shape)
+	}
 	if fx := shape.fx; fx != nil && fx.BorderGradient != nil {
 		emitRenderer(RenderCmd{
-			Kind:      RenderGradientBorder,
-			X:         dr.X,
-			Y:         dr.Y,
-			W:         dr.Width,
-			H:         dr.Height,
-			Radius:    radius,
-			Thickness: shape.SizeBorder,
+			Kind:        RenderGradientBorder,
+			X:           dr.X,
+			Y:           dr.Y,
+			W:           dr.Width,
+			H:           dr.Height,
+			Radius:      radius,
+			CornerRadii: corners,
+			Thickness:   shape.SizeBorder,
 			Gradient: dimmedGradient(fx.BorderGradient,
 				shape.Opacity, shape.Disabled),
 		}, w)
@@ -622,16 +612,98 @@ func renderShapeBorder(shape *Shape, dr drawClip, radius float32, w *Window) {
 	}
 	if cb.A > 0 {
 		emitRenderer(RenderCmd{
-			Kind:      RenderStrokeRect,
-			X:         dr.X,
-			Y:         dr.Y,
-			W:         dr.Width,
-			H:         dr.Height,
-			Color:     cb,
-			Radius:    radius,
-			Thickness: shape.SizeBorder,
+			Kind:        RenderStrokeRect,
+			X:           dr.X,
+			Y:           dr.Y,
+			W:           dr.Width,
+			H:           dr.Height,
+			Color:       cb,
+			Radius:      radius,
+			CornerRadii: corners,
+			Thickness:   shape.SizeBorder,
 		}, w)
 	}
+}
+
+// buildContentStencilCmd builds the stencil mask rect for a ClipContents
+// container: its body inset by the border, with inner corner radii.
+func buildContentStencilCmd(shape *Shape) RenderCmd {
+	sb := shape.SizeBorder
+	if !f32IsFinite(sb) {
+		sb = 0
+	}
+	sb = max(0, sb)
+	body, radius := contentMask(shape)
+	var stencilCorners [4]float32
+	if shape.shapeType != shapeCircle {
+		stencilCorners = insetCornerRadii(
+			clampCornerRadii(body.Width, body.Height, shapeCornerRadii(shape)), sb)
+	}
+	return RenderCmd{
+		X:           body.X + sb,
+		Y:           body.Y + sb,
+		W:           max(0, body.Width-2*sb),
+		H:           max(0, body.Height-2*sb),
+		Radius:      max(0, radius-sb),
+		CornerRadii: stencilCorners,
+	}
+}
+
+// shapeCornerRadii returns the shape's per-corner radii when distinct,
+// or the zero array when uniform Radius applies.
+func shapeCornerRadii(shape *Shape) [4]float32 {
+	if shape.fx != nil && shape.fx.hasCornerRadii {
+		return shape.fx.cornerRadii
+	}
+	return [4]float32{}
+}
+
+// clampCornerRadii scales per-corner radii proportionally per CSS Backgrounds
+// Level 3 so adjacent corners never overlap a (w, h) box.
+func clampCornerRadii(w, h float32, cr [4]float32) [4]float32 {
+	if !(w > 0 && h > 0) || !f32IsFinite(w) || !f32IsFinite(h) {
+		return [4]float32{}
+	}
+	for i := range cr {
+		if !f32IsFinite(cr[i]) || cr[i] < 0 {
+			cr[i] = 0
+		}
+	}
+	f := float32(1)
+	if sum := cr[0] + cr[1]; sum > 0 {
+		f = min(f, w/sum)
+	}
+	if sum := cr[3] + cr[2]; sum > 0 {
+		f = min(f, w/sum)
+	}
+	if sum := cr[0] + cr[3]; sum > 0 {
+		f = min(f, h/sum)
+	}
+	if sum := cr[1] + cr[2]; sum > 0 {
+		f = min(f, h/sum)
+	}
+	if f < 1 {
+		for i := range cr {
+			cr[i] *= f
+		}
+	}
+	return cr
+}
+
+// insetCornerRadii shrinks each non-zero corner radius by inset, clamped
+// to 0. An all-zero input stays all-zero.
+func insetCornerRadii(cr [4]float32, inset float32) [4]float32 {
+	if inset <= 0 || (cr[0] == 0 && cr[1] == 0 && cr[2] == 0 && cr[3] == 0) {
+		return cr
+	}
+	for i, r := range cr {
+		if r > inset {
+			cr[i] = r - inset
+		} else {
+			cr[i] = 0
+		}
+	}
+	return cr
 }
 
 // circleRing returns the circle a Circle draws: the largest that fits

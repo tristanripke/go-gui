@@ -99,10 +99,10 @@ func groupBoxInk() Color {
 	return ts.Color.WithOpacity(groupBoxInkAlpha)
 }
 
-func makeContainerEffects(c *ContainerCfg) (shapeEffects, bool) {
+func makeContainerEffects(c *ContainerCfg, corners [4]float32, hasCorners bool) (shapeEffects, bool) {
 	if c.Shadow == nil && c.Gradient == nil &&
 		c.BorderGradient == nil && c.Shader == nil &&
-		c.ColorFilter == nil && c.BlurRadius == 0 {
+		c.ColorFilter == nil && c.BlurRadius == 0 && !hasCorners {
 		return shapeEffects{}, false
 	}
 	return shapeEffects{
@@ -112,6 +112,8 @@ func makeContainerEffects(c *ContainerCfg) (shapeEffects, bool) {
 		Shader:         c.Shader,
 		ColorFilter:    c.ColorFilter,
 		BlurRadius:     c.BlurRadius,
+		cornerRadii:    corners,
+		hasCornerRadii: hasCorners,
 	}, true
 }
 
@@ -214,6 +216,18 @@ func buildContainerShape(cfg *ContainerCfg, w *Window) Shape {
 		}
 	}
 	spacing, sizeBorder, radius, padding := applyContainerDefaults(cfg)
+	var corners [4]float32
+	var hasCorners bool
+	if cfg.CornerRadii.IsSet() {
+		resolved := cfg.CornerRadii.resolve(&guiTheme)
+		if hasDistinctCorners(resolved) {
+			corners = resolved
+			hasCorners = true
+			radius = max(resolved[0], resolved[1], resolved[2], resolved[3])
+		} else {
+			radius = resolved[0]
+		}
+	}
 	shapeType := cfg.shapeType
 	if shapeType == shapeNone {
 		shapeType = shapeRectangle
@@ -274,7 +288,7 @@ func buildContainerShape(cfg *ContainerCfg, w *Window) Shape {
 		a11Y:                 makeContainerA11Y(cfg, w),
 	}
 	snapRuleShape(&shape, w.BackingScale)
-	if fx, ok := makeContainerEffects(cfg); ok {
+	if fx, ok := makeContainerEffects(cfg, corners, hasCorners); ok {
 		shape.fx = w.allocEffects(fx)
 	}
 	if ev, ok := makeContainerEvents(cfg); ok {

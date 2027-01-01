@@ -58,6 +58,11 @@ func TexSubImage2D(target uint32, level int32, xoffset int32, yoffset int32, wid
 		uintptr(format), uintptr(xtype), uintptr(pixels))
 }
 
+func Uniform4fv(location int32, count int32, value *float32) {
+	_, _, _ = purego.SyscallN(addrUniform4fv, uintptr(location), uintptr(count),
+		uintptr(unsafe.Pointer(value)))
+}
+
 func UniformMatrix4fv(location int32, count int32, transpose bool, value *float32) {
 	_, _, _ = purego.SyscallN(addrUniformMatrix4fv, uintptr(location), uintptr(count),
 		b2u(transpose), uintptr(unsafe.Pointer(value)))

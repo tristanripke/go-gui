@@ -42,6 +42,8 @@ type bracket struct {
 
 	// Stencil geometry / rotation centre, device px.
 	x, y, w, h, radius float32
+	corners            [4]float32
+	hasCorners         bool
 	angle, cx, cy      float32
 
 	blur   float32 // filter: blur std dev, device px
@@ -213,6 +215,15 @@ func (r *renderer) coverageRoundRect(scratch *maskScratch,
 	return r.coveragePath(scratch, region,
 		func(z *vector.Rasterizer, ox, oy float32) {
 			pathRoundRect(z, ox, oy, x, y, w, h, rad, false)
+		})
+}
+
+func (r *renderer) coverageRoundRectCorners(scratch *maskScratch,
+	region image.Rectangle, x, y, w, h float32, cr [4]float32) *image.Alpha {
+
+	return r.coveragePath(scratch, region,
+		func(z *vector.Rasterizer, ox, oy float32) {
+			pathRoundRectCorners(z, ox, oy, x, y, w, h, cr, false)
 		})
 }
 

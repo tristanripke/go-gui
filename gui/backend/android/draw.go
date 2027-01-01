@@ -102,6 +102,10 @@ func (b *Backend) drawClip(r *gui.RenderCmd) {
 		C.int(b.PhysH))
 }
 
+func (b *Backend) setCornerRadii(cr [4]float32) {
+	C.glesSetCornerRadii((*C.float)(&cr[0]))
+}
+
 func (b *Backend) drawRect(r *gui.RenderCmd) {
 	if !r.Fill {
 		return
@@ -109,6 +113,7 @@ func (b *Backend) drawRect(r *gui.RenderCmd) {
 	s := b.DPIScale
 	x, y, w, h := gpu.SnapRect(r.X, r.Y, r.W, r.H, s)
 	b.SetPipeline(pipeSolid)
+	b.setCornerRadii(gpu.ClampCornerRadii(w, h, gpu.ScaleCornerRadii(r.CornerRadii, s)))
 	verts := gpu.BuildQuad(x, y, w, h,
 		r.Color, r.Radius*s, 0)
 	C.glesDrawQuad((*C.float)(unsafe.Pointer(&verts[0])))
@@ -118,6 +123,7 @@ func (b *Backend) drawStrokeRect(r *gui.RenderCmd) {
 	s := b.DPIScale
 	x, y, w, h := gpu.SnapRect(r.X, r.Y, r.W, r.H, s)
 	b.SetPipeline(pipeSolid)
+	b.setCornerRadii(gpu.ClampCornerRadii(w, h, gpu.ScaleCornerRadii(r.CornerRadii, s)))
 	verts := gpu.BuildQuad(x, y, w, h,
 		r.Color, r.Radius*s, gpu.SnapThickness(r.Thickness, s))
 	C.glesDrawQuad((*C.float)(unsafe.Pointer(&verts[0])))
@@ -130,6 +136,7 @@ func (b *Backend) drawCircle(r *gui.RenderCmd) {
 	s := b.DPIScale
 	rad := r.Radius * s
 	b.SetPipeline(pipeSolid)
+	b.setCornerRadii([4]float32{})
 	verts := gpu.BuildQuad(
 		(r.X-r.Radius)*s,
 		(r.Y-r.Radius)*s,
@@ -165,6 +172,7 @@ func (b *Backend) drawLine(r *gui.RenderCmd) {
 	}
 
 	b.SetPipeline(pipeSolid)
+	b.setCornerRadii([4]float32{})
 	C.glesDrawQuad((*C.float)(unsafe.Pointer(&verts[0])))
 }
 
@@ -188,6 +196,7 @@ func (b *Backend) drawShadow(r *gui.RenderCmd) {
 	qh := h + 2*expand
 
 	b.SetPipeline(pipeShadow)
+	b.setCornerRadii(gpu.ScaleCornerRadii(r.CornerRadii, s))
 
 	tm := gpu.IdentityTM()
 	tm[12] = r.OffsetX * s
@@ -206,6 +215,7 @@ func (b *Backend) drawBlur(r *gui.RenderCmd) {
 	expand := blur * 1.5
 
 	b.SetPipeline(pipeBlur)
+	b.setCornerRadii(gpu.ClampCornerRadii(r.W*s, r.H*s, gpu.ScaleCornerRadii(r.CornerRadii, s)))
 	tm := gpu.IdentityTM()
 	C.glesSetTM((*C.float)(&tm[0]))
 
@@ -237,6 +247,7 @@ func (b *Backend) drawGradient(w *gui.Window, r *gui.RenderCmd) {
 	tm, tm2 := gpu.PackGradientUniforms(r.Gradient, stops, width, h)
 
 	b.SetPipeline(pipeGradient)
+	b.setCornerRadii(gpu.ClampCornerRadii(width, h, gpu.ScaleCornerRadii(r.CornerRadii, s)))
 	C.glesSetTM((*C.float)(&tm[0]))
 	C.glesSetTM2((*C.float)(&tm2[0]))
 
@@ -252,6 +263,7 @@ func (b *Backend) drawGradientBorder(r *gui.RenderCmd) {
 	rects := gui.GradientBorderRects(r)
 	strips := gpu.SnapBorderStrips(r.X, r.Y, r.W, r.H, r.Thickness, s)
 	b.SetPipeline(pipeSolid)
+	b.setCornerRadii([4]float32{})
 	for i := range 4 {
 		rc := &rects[i]
 		st := &strips[i]
@@ -337,14 +349,18 @@ func (b *Backend) drawImageTex(
 	w := r.W * s
 	h := r.H * s
 
+	corners := gpu.ClampCornerRadii(w, h, gpu.ScaleCornerRadii(r.CornerRadii, s))
+
 	// Fill background, rounded as the image is.
 	if r.Color.A > 0 {
 		b.SetPipeline(pipeSolid)
+		b.setCornerRadii(corners)
 		verts := gpu.BuildQuad(x, y, w, h, r.Color, r.ClipRadius*s, 0)
 		C.glesDrawQuad((*C.float)(unsafe.Pointer(&verts[0])))
 	}
 
 	b.SetPipeline(pipeImageClip)
+	b.setCornerRadii(corners)
 	C.glesBindTexture(C.int(tex.id))
 
 	// Opacity rides the vertex color: the imageClip shader
@@ -454,6 +470,7 @@ func (b *Backend) drawSvg(r *gui.RenderCmd) {
 	}
 
 	b.SetPipeline(pipeSolid)
+	b.setCornerRadii([4]float32{})
 	C.glesDrawTriangles(
 		(*C.float)(unsafe.Pointer(&verts[0])),
 		C.int(numVerts))
@@ -610,7 +627,8 @@ func (b *Backend) drawCustomShader(r *gui.RenderCmd) {
 
 func (b *Backend) beginStencilClip(r *gui.RenderCmd) {
 	s := b.DPIScale
-	b.SetPipeline(pipeSolid)
+	b.SetPipeline(pipeStencil)
+	b.setCornerRadii(gpu.ClampCornerRadii(r.W*s, r.H*s, gpu.ScaleCornerRadii(r.CornerRadii, s)))
 	verts := gpu.BuildQuad(r.X*s, r.Y*s, r.W*s, r.H*s,
 		gui.White, r.Radius*s, 0)
 	C.glesBeginStencilClip(
@@ -623,6 +641,8 @@ func (b *Backend) beginStencilClip(r *gui.RenderCmd) {
 
 func (b *Backend) endStencilClip(r *gui.RenderCmd) {
 	s := b.DPIScale
+	b.SetPipeline(pipeStencil)
+	b.setCornerRadii(gpu.ClampCornerRadii(r.W*s, r.H*s, gpu.ScaleCornerRadii(r.CornerRadii, s)))
 	verts := gpu.BuildQuad(r.X*s, r.Y*s, r.W*s, r.H*s,
 		gui.White, r.Radius*s, 0)
 	C.glesEndStencilClip(

@@ -208,7 +208,16 @@ func pdfRenderRect(ctx *pdfCtx, cmd RenderCmd) {
 	r, g, b := cmd.Color.R, cmd.Color.G, cmd.Color.B
 	ctx.pdf.SetFillColor(int(r), int(g), int(b))
 	alphaSet := setAlpha(ctx.pdf, cmd.Color)
-	if cmd.Radius > 0 {
+	if cmd.HasCornerRadii() {
+		pdfRoundedRectCorners(ctx.pdf, ctx.px(cmd.X), ctx.py(cmd.Y),
+			ctx.pw(cmd.W), ctx.ph(cmd.H),
+			[4]float64{
+				ctx.sc(cmd.CornerRadii[0]),
+				ctx.sc(cmd.CornerRadii[1]),
+				ctx.sc(cmd.CornerRadii[2]),
+				ctx.sc(cmd.CornerRadii[3]),
+			}, "F")
+	} else if cmd.Radius > 0 {
 		pdfRoundedRect(ctx.pdf, ctx.px(cmd.X), ctx.py(cmd.Y),
 			ctx.pw(cmd.W), ctx.ph(cmd.H),
 			ctx.sc(cmd.Radius), "F")
@@ -249,13 +258,84 @@ func pdfRoundedRect(pdf *fpdf.Fpdf, x, y, w, h, r float64, style string) {
 	pdf.DrawPath(style)
 }
 
+// pdfRoundedRectCorners draws a rectangle with independent corner radii
+// (TL, TR, BR, BL) in fpdf user units without pushing a graphics state.
+func pdfRoundedRectCorners(pdf *fpdf.Fpdf, x, y, w, h float64, cr [4]float64, style string) {
+	if !(w > 0 && h > 0) || math.IsNaN(w) || math.IsInf(w, 0) ||
+		math.IsNaN(h) || math.IsInf(h, 0) {
+		pdf.Rect(x, y, w, h, style)
+		return
+	}
+	for i := range cr {
+		if math.IsNaN(cr[i]) || math.IsInf(cr[i], 0) || cr[i] < 0 {
+			cr[i] = 0
+		}
+	}
+	f := 1.0
+	if sum := cr[0] + cr[1]; sum > 0 {
+		f = min(f, w/sum)
+	}
+	if sum := cr[3] + cr[2]; sum > 0 {
+		f = min(f, w/sum)
+	}
+	if sum := cr[0] + cr[3]; sum > 0 {
+		f = min(f, h/sum)
+	}
+	if sum := cr[1] + cr[2]; sum > 0 {
+		f = min(f, h/sum)
+	}
+	if f < 1.0 {
+		for i := range cr {
+			cr[i] *= f
+		}
+	}
+	tl, tr, br, bl := cr[0], cr[1], cr[2], cr[3]
+	if !(tl > 0 || tr > 0 || br > 0 || bl > 0) {
+		pdf.Rect(x, y, w, h, style)
+		return
+	}
+	const k = (4.0 / 3.0) * (math.Sqrt2 - 1)
+	pdf.MoveTo(x+tl, y)
+	pdf.LineTo(x+w-tr, y)
+	if tr > 0 {
+		c := tr * k
+		pdf.CurveBezierCubicTo(x+w-tr+c, y, x+w, y+tr-c, x+w, y+tr)
+	}
+	pdf.LineTo(x+w, y+h-br)
+	if br > 0 {
+		c := br * k
+		pdf.CurveBezierCubicTo(x+w, y+h-br+c, x+w-br+c, y+h, x+w-br, y+h)
+	}
+	pdf.LineTo(x+bl, y+h)
+	if bl > 0 {
+		c := bl * k
+		pdf.CurveBezierCubicTo(x+bl-c, y+h, x, y+h-bl+c, x, y+h-bl)
+	}
+	pdf.LineTo(x, y+tl)
+	if tl > 0 {
+		c := tl * k
+		pdf.CurveBezierCubicTo(x, y+tl-c, x+tl-c, y, x+tl, y)
+	}
+	pdf.ClosePath()
+	pdf.DrawPath(style)
+}
+
 func pdfRenderStrokeRect(ctx *pdfCtx, cmd RenderCmd) {
 	r, g, b := cmd.Color.R, cmd.Color.G, cmd.Color.B
 	ctx.pdf.SetDrawColor(int(r), int(g), int(b))
 	alphaSet := setAlpha(ctx.pdf, cmd.Color)
 	lw := max(cmd.Thickness, 1)
 	ctx.pdf.SetLineWidth(ctx.sc(lw))
-	if cmd.Radius > 0 {
+	if cmd.HasCornerRadii() {
+		pdfRoundedRectCorners(ctx.pdf, ctx.px(cmd.X), ctx.py(cmd.Y),
+			ctx.pw(cmd.W), ctx.ph(cmd.H),
+			[4]float64{
+				ctx.sc(cmd.CornerRadii[0]),
+				ctx.sc(cmd.CornerRadii[1]),
+				ctx.sc(cmd.CornerRadii[2]),
+				ctx.sc(cmd.CornerRadii[3]),
+			}, "D")
+	} else if cmd.Radius > 0 {
 		pdfRoundedRect(ctx.pdf, ctx.px(cmd.X), ctx.py(cmd.Y),
 			ctx.pw(cmd.W), ctx.ph(cmd.H),
 			ctx.sc(cmd.Radius), "D")
@@ -415,7 +495,16 @@ func pdfRenderGradientBorder(ctx *pdfCtx, cmd RenderCmd) {
 	alphaSet := setAlpha(ctx.pdf, RGBA(c.R, c.G, c.B, c.A))
 	lw := max(cmd.Thickness, 1)
 	ctx.pdf.SetLineWidth(ctx.sc(lw))
-	if cmd.Radius > 0 {
+	if cmd.HasCornerRadii() {
+		pdfRoundedRectCorners(ctx.pdf, ctx.px(cmd.X), ctx.py(cmd.Y),
+			ctx.pw(cmd.W), ctx.ph(cmd.H),
+			[4]float64{
+				ctx.sc(cmd.CornerRadii[0]),
+				ctx.sc(cmd.CornerRadii[1]),
+				ctx.sc(cmd.CornerRadii[2]),
+				ctx.sc(cmd.CornerRadii[3]),
+			}, "D")
+	} else if cmd.Radius > 0 {
 		pdfRoundedRect(ctx.pdf, ctx.px(cmd.X), ctx.py(cmd.Y),
 			ctx.pw(cmd.W), ctx.ph(cmd.H),
 			ctx.sc(cmd.Radius), "D")

@@ -3,6 +3,47 @@ package shader
 // shaders_glsl.go — GLSL 3.30 shader string constants
 // ported from V's shaders_glsl.v.
 
+// glslCornerSDF is the shared CSS Backgrounds Level 3 per-corner SDF
+// helper spliced into each GLSL fragment shader that supports CornerRadii.
+const glslCornerSDF = `
+    vec4 clamp_css_radii(vec4 cr, vec2 size) {
+        vec4 r = max(cr, vec4(0.0));
+        float f = 1.0;
+        float s01 = r.x + r.y;
+        if (s01 > 0.0) f = min(f, size.x / s01);
+        float s32 = r.w + r.z;
+        if (s32 > 0.0) f = min(f, size.x / s32);
+        float s03 = r.x + r.w;
+        if (s03 > 0.0) f = min(f, size.y / s03);
+        float s12 = r.y + r.z;
+        if (s12 > 0.0) f = min(f, size.y / s12);
+        return r * f;
+    }
+
+    float sd_rounded_box_corners(vec2 pos, vec2 hs, vec4 cr) {
+        vec4 r = clamp_css_radii(cr, hs * 2.0);
+        vec2 b = abs(pos) - hs;
+        float d = length(max(b, vec2(0.0))) + min(max(b.x, b.y), 0.0);
+        vec2 cTL = vec2(-hs.x + r.x, -hs.y + r.x);
+        if (pos.x < cTL.x && pos.y < cTL.y) {
+            d = max(d, length(pos - cTL) - r.x);
+        }
+        vec2 cTR = vec2(hs.x - r.y, -hs.y + r.y);
+        if (pos.x > cTR.x && pos.y < cTR.y) {
+            d = max(d, length(pos - cTR) - r.y);
+        }
+        vec2 cBR = vec2(hs.x - r.z, hs.y - r.z);
+        if (pos.x > cBR.x && pos.y > cBR.y) {
+            d = max(d, length(pos - cBR) - r.z);
+        }
+        vec2 cBL = vec2(-hs.x + r.w, hs.y - r.w);
+        if (pos.x < cBL.x && pos.y > cBL.y) {
+            d = max(d, length(pos - cBL) - r.w);
+        }
+        return d;
+    }
+`
+
 // GLSL shader sources.
 const (
 	VsGLSL = `
@@ -31,36 +72,29 @@ const (
 	FsGLSL = `
     #version 330
     uniform sampler2D tex;
+    uniform vec4 corner_radii;
     in vec2 uv;
     in vec4 color;
     in float params;
 
     out vec4 frag_color;
-
+` + glslCornerSDF + `
     void main() {
         // Unpack 12-bit fixed-point radius/thickness (quarter-pixel precision).
         float radius = floor(params / 4096.0) / 4.0;
         float thickness = mod(params, 4096.0) / 4.0;
 
-        // UV and Pixel Conversion
-        // fwidth() calculates the rate of change of the UV coordinates relative to screen pixels.
-        // fwidth(uv.x) gives the change in u per horizontal pixel step.
-        // Inverse of this value yields the number of pixels per UV unit.
         vec2 uv_to_px = 1.0 / (vec2(fwidth(uv.x), fwidth(uv.y)) + 1e-6);
-        vec2 half_size = uv_to_px;  // Since UV is -1..1, the total size is 2.0 UV units. half-size in UV = 1.0. 1.0 UV * uv_to_px = half size in pixels.
-        vec2 pos = uv * half_size;  // Map current UV to pixel coordinates relative to center (0,0).
+        vec2 half_size = uv_to_px;
+        vec2 pos = uv * half_size;
 
-        // SDF (Signed Distance Field) Calculation for Rounded Box
-        // q calculates the vector from the corner "core" (inner rectangle for the rounded corners).
-        // abs(pos) folds all 4 quadrants into one.
-        // - half_size + radius: shifts origin to the corner center.
-        vec2 q = abs(pos) - half_size + vec2(radius);
-        
-        // d is the distance to the rounded edge.
-        // length(max(q, 0.0)): Distance from the corner center to the query point (for outside corner).
-        // min(max(q.x, q.y), 0.0): inner distance correction.
-        // - radius: Subtract radius to get surface distance.
-        float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+        float d;
+        if (corner_radii.x + corner_radii.y + corner_radii.z + corner_radii.w > 0.0) {
+            d = sd_rounded_box_corners(pos, half_size, corner_radii);
+        } else {
+            vec2 q = abs(pos) - half_size + vec2(radius);
+            d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+        }
 
         if (thickness > 0.0) {
             d = abs(d + thickness * 0.5) - thickness * 0.5;
@@ -73,9 +107,6 @@ const (
         frag_color = vec4(color.rgb, color.a * alpha);
         
         // sgl workaround: dummy texture sample
-        // sgl.h always binds a texture/sampler, so we must declare them to avoid validation errors.
-        // We use a condition that is always false (alpha < 0.0) to ensure the sample is never
-        // actually executed while preventing the compiler from optimizing away the bindings.
         if (frag_color.a < 0.0) {
             frag_color += texture(tex, uv);
         }
@@ -111,6 +142,7 @@ const (
 	FsShadowGLSL = `
     #version 330
     uniform sampler2D tex;
+    uniform vec4 corner_radii;
     in vec2 uv;
     in vec4 color;
     in float params;
@@ -118,7 +150,7 @@ const (
     in float spread;
 
     out vec4 frag_color;
-
+` + glslCornerSDF + `
     void main() {
         float radius = floor(params / 4096.0) / 4.0;
         float blur = mod(params, 4096.0) / 4.0;
@@ -127,34 +159,33 @@ const (
         vec2 half_size = uv_to_px;
         vec2 pos = uv * half_size;
 
-        // SDF for rounded box. The vertex radius and the quad are
-        // already inflated by spread, so the shadow field grows.
-        vec2 q = abs(pos) - half_size + vec2(radius + 1.5 * blur);
-        float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+        float d;
+        float d_c;
+        if (corner_radii.x + corner_radii.y + corner_radii.z + corner_radii.w > 0.0) {
+            vec2 s_hs = max(half_size - vec2(1.5 * blur), vec2(0.0));
+            vec2 c_hs = max(half_size - vec2(spread + 1.5 * blur), vec2(0.0));
+            vec4 cr_s = vec4(
+                (corner_radii.x > 0.0) ? max(corner_radii.x + spread, 0.0) : 0.0,
+                (corner_radii.y > 0.0) ? max(corner_radii.y + spread, 0.0) : 0.0,
+                (corner_radii.z > 0.0) ? max(corner_radii.z + spread, 0.0) : 0.0,
+                (corner_radii.w > 0.0) ? max(corner_radii.w + spread, 0.0) : 0.0
+            );
+            d = sd_rounded_box_corners(pos, s_hs, cr_s);
+            d_c = sd_rounded_box_corners(pos + offset, c_hs, corner_radii);
+        } else {
+            vec2 q = abs(pos) - half_size + vec2(radius + 1.5 * blur);
+            d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
 
-        // SDF for casting box (using offset). Half_size and radius
-        // shrink by spread to trace the caster's un-inflated extent.
-        float radius_caster = radius - spread;
-        vec2 q_c = abs(pos + offset) - (half_size - spread)
-                 + vec2(radius_caster + 1.5 * blur);
-        float d_c = length(max(q_c, 0.0)) + min(max(q_c.x, q_c.y), 0.0)
-                  - radius_caster;
+            float radius_caster = radius - spread;
+            vec2 q_c = abs(pos + offset) - (half_size - spread)
+                     + vec2(radius_caster + 1.5 * blur);
+            d_c = length(max(q_c, 0.0)) + min(max(q_c.x, q_c.y), 0.0)
+                - radius_caster;
+        }
 
-        // Shadow logic:
-        // alpha_falloff: centred on the shadow's own edge, so the ramp
-        // spans -blur..+blur and reads ~50% AT the edge. That is what a
-        // Gaussian blur of a hard-edged rect gives (sigma = blur/2),
-        // and it is what the soft backend and a canvas shadowBlur both
-        // produce. Ramping from full opacity at the edge instead is
-        // twice the ink over twice the width — a grey cloud, not depth.
         float b_half = max(1.0, blur);
         float alpha_falloff = 1.0 - smoothstep(-b_half, b_half, d);
-        
-        // alpha_clip: The shadow should not be visible *under* the casting object.
-        // d_c < 0 means the fragment is inside the casting box.
-        // Shadow fades out where d_c < 0 (inside casting box).
-        float alpha_clip = smoothstep(-1.0, 0.0, d_c); // Hard fade at casting edge
-
+        float alpha_clip = smoothstep(-1.0, 0.0, d_c);
         float alpha = alpha_falloff * alpha_clip;
 
         frag_color = vec4(color.rgb, color.a * alpha);
@@ -169,12 +200,13 @@ const (
 	FsBlurGLSL = `
     #version 330
     uniform sampler2D tex;
+    uniform vec4 corner_radii;
     in vec2 uv;
     in vec4 color;
     in float params;
 
     out vec4 frag_color;
-
+` + glslCornerSDF + `
     void main() {
         float radius = floor(params / 4096.0) / 4.0;
         float blur = mod(params, 4096.0) / 4.0;
@@ -183,8 +215,14 @@ const (
         vec2 half_size = uv_to_px;
         vec2 pos = uv * half_size;
 
-        vec2 q = abs(pos) - half_size + vec2(radius + 1.5 * blur);
-        float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+        float d;
+        if (corner_radii.x + corner_radii.y + corner_radii.z + corner_radii.w > 0.0) {
+            vec2 b_hs = max(half_size - vec2(1.5 * blur), vec2(0.0));
+            d = sd_rounded_box_corners(pos, b_hs, corner_radii);
+        } else {
+            vec2 q = abs(pos) - half_size + vec2(radius + 1.5 * blur);
+            d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+        }
 
         // Guarded: smoothstep with identical edges is undefined,
         // and a sub-quarter-pixel blur packs to exactly 0.
@@ -255,6 +293,7 @@ const (
     // stage: they are constant across the quad, so interpolating them
     // would cost four more varyings to deliver the same numbers.
     uniform mat4 tm2;
+    uniform vec4 corner_radii;
     in vec2 uv;
     in vec4 color;
     in float params;
@@ -266,7 +305,7 @@ const (
     in vec4 meta;
 
     out vec4 frag_color;
-
+` + glslCornerSDF + `
     float random(vec2 coords) {
         return fract(sin(dot(coords.xy, vec2(12.9898,78.233))) * 43758.5453);
     }
@@ -294,9 +333,13 @@ const (
         // Pixel-based position from UV
         vec2 pos = uv * vec2(hw, hh);
 
-        // SDF clipping for rounded rect (using passed dimensions)
-        vec2 q = abs(pos) - vec2(hw, hh) + vec2(radius);
-        float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+        float d;
+        if (corner_radii.x + corner_radii.y + corner_radii.z + corner_radii.w > 0.0) {
+            d = sd_rounded_box_corners(pos, vec2(hw, hh), corner_radii);
+        } else {
+            vec2 q = abs(pos) - vec2(hw, hh) + vec2(radius);
+            d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+        }
 
         // Normalize by gradient length for uniform anti-aliasing
         float grad_len = length(vec2(dFdx(d), dFdy(d)));
@@ -491,23 +534,27 @@ const (
 	FsImageClipGLSL = `
     #version 330
     uniform sampler2D tex;
+    uniform vec4 corner_radii;
     in vec2 uv;
     in vec4 color;
     in float params;
 
     out vec4 frag_color;
-
+` + glslCornerSDF + `
     void main() {
         float radius = floor(params / 4096.0) / 4.0;
 
-        // SDF rounded rect — identical to rounded_rect shader
-        // (UVs are -1..1 from draw_quad)
         vec2 uv_to_px = 1.0 / (vec2(fwidth(uv.x), fwidth(uv.y)) + 1e-6);
         vec2 half_size = uv_to_px;
         vec2 pos = uv * half_size;
 
-        vec2 q = abs(pos) - half_size + vec2(radius);
-        float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+        float d;
+        if (corner_radii.x + corner_radii.y + corner_radii.z + corner_radii.w > 0.0) {
+            d = sd_rounded_box_corners(pos, half_size, corner_radii);
+        } else {
+            vec2 q = abs(pos) - half_size + vec2(radius);
+            d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+        }
 
         float grad_len = length(vec2(dFdx(d), dFdy(d)));
         d = d / max(grad_len, 0.001);
@@ -523,12 +570,13 @@ const (
 	FsStencilGLSL = `
     #version 330
     uniform sampler2D tex;
+    uniform vec4 corner_radii;
     in vec2 uv;
     in vec4 color;
     in float params;
 
     out vec4 frag_color;
-
+` + glslCornerSDF + `
     void main() {
         float radius = floor(params / 4096.0) / 4.0;
 
@@ -536,8 +584,13 @@ const (
         vec2 half_size = uv_to_px;
         vec2 pos = uv * half_size;
 
-        vec2 q = abs(pos) - half_size + vec2(radius);
-        float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+        float d;
+        if (corner_radii.x + corner_radii.y + corner_radii.z + corner_radii.w > 0.0) {
+            d = sd_rounded_box_corners(pos, half_size, corner_radii);
+        } else {
+            vec2 q = abs(pos) - half_size + vec2(radius);
+            d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+        }
 
         float grad_len = length(vec2(dFdx(d), dFdy(d)));
         d = d / max(grad_len, 0.001);

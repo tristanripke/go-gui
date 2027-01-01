@@ -45,10 +45,19 @@ func (r *renderer) drawRect(cmd *gui.RenderCmd) {
 		return
 	}
 	rad := cmd.Radius * s
+	hasCorners := cmd.HasCornerRadii()
+	var corners [4]float32
+	if hasCorners {
+		corners = gpu.ScaleCornerRadii(cmd.CornerRadii, s)
+	}
 	region := r.buf.region(x, y, w, h)
 	r.buf.fillPath(region, r.buf.solid(cmd.Color),
 		func(z *vector.Rasterizer, ox, oy float32) {
-			pathRoundRect(z, ox, oy, x, y, w, h, rad, false)
+			if hasCorners {
+				pathRoundRectCorners(z, ox, oy, x, y, w, h, corners, false)
+			} else {
+				pathRoundRect(z, ox, oy, x, y, w, h, rad, false)
+			}
 		})
 }
 
@@ -67,13 +76,22 @@ func (r *renderer) drawStrokeRect(cmd *gui.RenderCmd) {
 		return
 	}
 	rad := cmd.Radius * s
+	hasCorners := cmd.HasCornerRadii()
+	var corners [4]float32
+	if hasCorners {
+		corners = gpu.ScaleCornerRadii(cmd.CornerRadii, s)
+	}
 	// NaN-safe: a NaN thickness takes the fill branch instead of
 	// poisoning the inset math below. +Inf is clamped by the min.
 	if !(th > 0) {
 		region := r.buf.region(x, y, w, h)
 		r.buf.fillPath(region, r.buf.solid(cmd.Color),
 			func(z *vector.Rasterizer, ox, oy float32) {
-				pathRoundRect(z, ox, oy, x, y, w, h, rad, false)
+				if hasCorners {
+					pathRoundRectCorners(z, ox, oy, x, y, w, h, corners, false)
+				} else {
+					pathRoundRect(z, ox, oy, x, y, w, h, rad, false)
+				}
 			})
 		return
 	}
@@ -81,9 +99,16 @@ func (r *renderer) drawStrokeRect(cmd *gui.RenderCmd) {
 	region := r.buf.region(x, y, w, h)
 	r.buf.fillPath(region, r.buf.solid(cmd.Color),
 		func(z *vector.Rasterizer, ox, oy float32) {
-			pathRoundRect(z, ox, oy, x, y, w, h, rad, false)
-			pathRoundRect(z, ox, oy, x+th, y+th,
-				w-2*th, h-2*th, rad-th, true)
+			if hasCorners {
+				clamped := gpu.ClampCornerRadii(w, h, corners)
+				pathRoundRectCorners(z, ox, oy, x, y, w, h, clamped, false)
+				pathRoundRectCorners(z, ox, oy, x+th, y+th,
+					w-2*th, h-2*th, gpu.InsetCornerRadii(clamped, th), true)
+			} else {
+				pathRoundRect(z, ox, oy, x, y, w, h, rad, false)
+				pathRoundRect(z, ox, oy, x+th, y+th,
+					w-2*th, h-2*th, rad-th, true)
+			}
 		})
 }
 

@@ -9,6 +9,7 @@ import (
 	"golang.org/x/image/vector"
 
 	"github.com/go-gui-org/go-gui/gui"
+	"github.com/go-gui-org/go-gui/gui/backend/internal/gpu"
 )
 
 // kappa is the circle-to-cubic-Bezier constant: the control-point
@@ -437,6 +438,71 @@ func pathRoundRect(z *vector.Rasterizer, ox, oy, x, y, w, h, r float32,
 	z.CubeTo(x1-r+k, y1, x1, y1-r+k, x1, y1-r)
 	z.LineTo(x1, y+r)
 	z.CubeTo(x1, y+r-k, x1-r+k, y, x1-r, y)
+	z.ClosePath()
+}
+
+// pathRoundRectCorners emits a rectangle with independent corner radii
+// (TL, TR, BR, BL). Radii are clamped proportionally to w×h so adjacent
+// corners never overlap. reverse winds the contour backwards.
+func pathRoundRectCorners(z *vector.Rasterizer, ox, oy, x, y, w, h float32,
+	cr [4]float32, reverse bool) {
+	if !(w > 0) || !(h > 0) {
+		return
+	}
+	cr = gpu.ClampCornerRadii(w, h, cr)
+	tl, tr, br, bl := cr[0], cr[1], cr[2], cr[3]
+	if !(tl > 0 || tr > 0 || br > 0 || bl > 0) {
+		pathRoundRect(z, ox, oy, x, y, w, h, 0, reverse)
+		return
+	}
+	x -= ox
+	y -= oy
+	x1, y1 := x+w, y+h
+	if !reverse {
+		z.MoveTo(x+tl, y)
+		z.LineTo(x1-tr, y)
+		if tr > 0 {
+			k := tr * kappa
+			z.CubeTo(x1-tr+k, y, x1, y+tr-k, x1, y+tr)
+		}
+		z.LineTo(x1, y1-br)
+		if br > 0 {
+			k := br * kappa
+			z.CubeTo(x1, y1-br+k, x1-br+k, y1, x1-br, y1)
+		}
+		z.LineTo(x+bl, y1)
+		if bl > 0 {
+			k := bl * kappa
+			z.CubeTo(x+bl-k, y1, x, y1-bl+k, x, y1-bl)
+		}
+		z.LineTo(x, y+tl)
+		if tl > 0 {
+			k := tl * kappa
+			z.CubeTo(x, y+tl-k, x+tl-k, y, x+tl, y)
+		}
+		z.ClosePath()
+		return
+	}
+	z.MoveTo(x+tl, y)
+	if tl > 0 {
+		k := tl * kappa
+		z.CubeTo(x+tl-k, y, x, y+tl-k, x, y+tl)
+	}
+	z.LineTo(x, y1-bl)
+	if bl > 0 {
+		k := bl * kappa
+		z.CubeTo(x, y1-bl+k, x+bl-k, y1, x+bl, y1)
+	}
+	z.LineTo(x1-br, y1)
+	if br > 0 {
+		k := br * kappa
+		z.CubeTo(x1-br+k, y1, x1, y1-br+k, x1, y1-br)
+	}
+	z.LineTo(x1, y+tr)
+	if tr > 0 {
+		k := tr * kappa
+		z.CubeTo(x1, y+tr-k, x1-tr+k, y, x1-tr, y)
+	}
 	z.ClosePath()
 }
 

@@ -69,6 +69,10 @@ func hotCalls() map[string]func() {
 			TexSubImage2D(TEXTURE_2D, 0, 0, 0, 1, 1, RGBA, UNSIGNED_BYTE, unsafe.Pointer(&pixels[0]))
 		},
 		"glUniform1i": func() { Uniform1i(0, 1) },
+		"glUniform4fv": func() {
+			var vec [4]float32
+			Uniform4fv(0, 1, &vec[0])
+		},
 		"glUniformMatrix4fv": func() {
 			var matrix [16]float32
 			UniformMatrix4fv(0, 1, false, &matrix[0])
@@ -107,6 +111,7 @@ var pointerArgCalls = map[string]bool{
 	"glBufferData":       true,
 	"glBufferSubData":    true,
 	"glTexSubImage2D":    true,
+	"glUniform4fv":       true,
 	"glUniformMatrix4fv": true,
 }
 

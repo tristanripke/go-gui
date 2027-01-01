@@ -10,6 +10,13 @@ and this project adheres to
 
 ### Added
 
+- **Per-corner container radii (`ContainerCfg.CornerRadii`).** `CornerRadii`
+  rounds each corner (`TopLeft`, `TopRight`, `BottomRight`, `BottomLeft`)
+  independently using `Radius` roles or pixel values across fills, borders,
+  gradients, shadows, blurs, rounded stencil clips, focus rings, clipped child
+  images, and PDF export across all backends (OpenGL, Metal/iOS, Android GLES,
+  software, Web Canvas2D). Equal corner values collapse to the uniform `Radius`
+  fast path, and `Shape` stays within its 320-byte size class.
 - **An app can read the reduced-motion setting (#1724).**
   `Window.PrefersReducedMotion` reports whether the system asks for reduced
   motion, so an app can skip or shorten its own animations. It is false with no

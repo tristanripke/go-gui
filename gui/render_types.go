@@ -99,7 +99,8 @@ type RenderCmd struct {
 	X, Y float32
 	W, H float32
 
-	Radius float32
+	Radius      float32
+	CornerRadii [4]float32 // TL, TR, BR, BL; all-zero uses uniform Radius
 
 	// Type-specific numerics.
 	Thickness  float32 // StrokeRect, GradientBorder
@@ -164,6 +165,13 @@ type RenderCmd struct {
 	// order already draws it right and can ignore the flag; a backend
 	// that draws vertex colors as one seamless mesh must not.
 	VertexColorsFlat bool
+}
+
+// HasCornerRadii reports whether the command specifies per-corner radii
+// rather than a single uniform Radius.
+func (r *RenderCmd) HasCornerRadii() bool {
+	return r.CornerRadii[0] > 0 || r.CornerRadii[1] > 0 ||
+		r.CornerRadii[2] > 0 || r.CornerRadii[3] > 0
 }
 
 // TextPathData holds pre-computed path data for RenderTextPath.

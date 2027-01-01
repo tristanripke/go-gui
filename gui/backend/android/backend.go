@@ -43,6 +43,7 @@ const (
 	pipeImageClip  = C.PIPE_IMAGE_CLIP
 	pipeGlyphTex   = C.PIPE_GLYPH_TEX
 	pipeGlyphColor = C.PIPE_GLYPH_COLOR
+	pipeStencil    = C.PIPE_STENCIL
 )
 
 const maxCustomPipelines = 32

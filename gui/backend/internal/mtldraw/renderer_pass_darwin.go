@@ -158,7 +158,7 @@ func (c *metalCtx) beginFilter(w, h int) int {
 		msg(sa, rsel.setClearStencil, 0)
 	}
 	c.enc = c.newEncoder(rpd, w, h)
-	c.st = encState{}
+	c.st = encState{cornersOK: c.enc != 0}
 	c.filterActive = true
 	return 0
 }
@@ -446,6 +446,7 @@ func edgeCoverageProbe(src string) edgeProbeResult {
 	}
 	c.setPipeline(pipeSolid)
 	c.setMVP(&mvp)
+	c.setFragmentCorners([4]float32{})
 	c.drawTriangles(unsafe.Pointer(&c.probeVerts), 3)
 	c.endMainEncoder(false)
 	msg(c.cmdBuf, rsel.commit)

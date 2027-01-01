@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/go-gui-org/go-gui/gui"
+	"github.com/go-gui-org/go-gui/gui/backend/internal/gpu"
 	"github.com/go-gui-org/go-gui/gui/backend/internal/homography"
 )
 
@@ -23,6 +24,10 @@ func (r *renderer) beginStencil(cmd *gui.RenderCmd) {
 	br.x, br.y = cmd.X*s, cmd.Y*s
 	br.w, br.h = cmd.W*s, cmd.H*s
 	br.radius = cmd.Radius * s
+	br.hasCorners = cmd.HasCornerRadii()
+	if br.hasCorners {
+		br.corners = gpu.ScaleCornerRadii(cmd.CornerRadii, s)
+	}
 }
 
 // endStencil closes the clip and composites the layer through it.
@@ -35,8 +40,14 @@ func (r *renderer) endStencil() {
 
 	region := deviceRect(br.x, br.y, br.w, br.h).
 		Intersect(r.buf.img.Bounds())
-	mask := r.coverageRoundRect(&r.maskPix, region,
-		br.x, br.y, br.w, br.h, br.radius)
+	var mask *image.Alpha
+	if br.hasCorners {
+		mask = r.coverageRoundRectCorners(&r.maskPix, region,
+			br.x, br.y, br.w, br.h, br.corners)
+	} else {
+		mask = r.coverageRoundRect(&r.maskPix, region,
+			br.x, br.y, br.w, br.h, br.radius)
+	}
 	if mask == nil {
 		return
 	}

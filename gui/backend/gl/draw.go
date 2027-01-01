@@ -148,6 +148,7 @@ func (b *Backend) drawRect(r *gui.RenderCmd) {
 	s := b.dpiScale
 	x, y, w, h := gpu.SnapRect(r.X, r.Y, r.W, r.H, s)
 	b.usePipeline(&b.pipelines.solid)
+	b.setCornerRadii(&b.pipelines.solid, gpu.ClampCornerRadii(w, h, gpu.ScaleCornerRadii(r.CornerRadii, s)))
 	b.drawQuad(x, y, w, h,
 		r.Color, r.Radius*s, 0)
 }
@@ -156,6 +157,7 @@ func (b *Backend) drawStrokeRect(r *gui.RenderCmd) {
 	s := b.dpiScale
 	x, y, w, h := gpu.SnapRect(r.X, r.Y, r.W, r.H, s)
 	b.usePipeline(&b.pipelines.solid)
+	b.setCornerRadii(&b.pipelines.solid, gpu.ClampCornerRadii(w, h, gpu.ScaleCornerRadii(r.CornerRadii, s)))
 	b.drawQuad(x, y, w, h,
 		r.Color, r.Radius*s, gpu.SnapThickness(r.Thickness, s))
 }
@@ -167,6 +169,7 @@ func (b *Backend) drawCircle(r *gui.RenderCmd) {
 	s := b.dpiScale
 	rad := r.Radius * s
 	b.usePipeline(&b.pipelines.solid)
+	b.setCornerRadii(&b.pipelines.solid, [4]float32{})
 	b.drawQuad(
 		(r.X-r.Radius)*s,
 		(r.Y-r.Radius)*s,
@@ -203,6 +206,7 @@ func (b *Backend) drawLine(r *gui.RenderCmd) {
 	}
 
 	b.usePipeline(&b.pipelines.solid)
+	b.setCornerRadii(&b.pipelines.solid, [4]float32{})
 	gogl.BindVertexArray(b.quadVAO)
 	gogl.BindBuffer(gogl.ARRAY_BUFFER, b.quadVBO)
 	gogl.BufferSubData(gogl.ARRAY_BUFFER, 0,
@@ -231,6 +235,7 @@ func (b *Backend) drawShadow(r *gui.RenderCmd) {
 	qh := h + 2*expand
 
 	b.usePipeline(&b.pipelines.shadow)
+	b.setCornerRadii(&b.pipelines.shadow, gpu.ScaleCornerRadii(r.CornerRadii, s))
 
 	// Pack caster offset into tm matrix.
 	tm := gpu.IdentityTM()
@@ -253,6 +258,7 @@ func (b *Backend) drawBlur(r *gui.RenderCmd) {
 	expand := blur * 1.5
 
 	b.usePipeline(&b.pipelines.blur)
+	b.setCornerRadii(&b.pipelines.blur, gpu.ClampCornerRadii(r.W*s, r.H*s, gpu.ScaleCornerRadii(r.CornerRadii, s)))
 	tm := gpu.IdentityTM()
 	gogl.UniformMatrix4fv(b.pipelines.blur.uTM, 1, false,
 		&tm[0])
@@ -284,6 +290,7 @@ func (b *Backend) drawGradient(w *gui.Window, r *gui.RenderCmd) {
 	tm, tm2 := gpu.PackGradientUniforms(r.Gradient, stops, width, h)
 
 	b.usePipeline(&b.pipelines.gradient)
+	b.setCornerRadii(&b.pipelines.gradient, gpu.ClampCornerRadii(width, h, gpu.ScaleCornerRadii(r.CornerRadii, s)))
 	gogl.UniformMatrix4fv(b.pipelines.gradient.uTM, 1, false,
 		&tm[0])
 	// Stops 4-7 go straight to the fragment stage; uniforms are
@@ -302,6 +309,7 @@ func (b *Backend) drawGradientBorder(r *gui.RenderCmd) {
 	rects := gui.GradientBorderRects(r)
 	strips := gpu.SnapBorderStrips(r.X, r.Y, r.W, r.H, r.Thickness, s)
 	b.usePipeline(&b.pipelines.solid)
+	b.setCornerRadii(&b.pipelines.solid, [4]float32{})
 	for i := range 4 {
 		rc := &rects[i]
 		st := &strips[i]
@@ -328,9 +336,12 @@ func (b *Backend) drawImage(r *gui.RenderCmd) {
 	w := r.W * s
 	h := r.H * s
 
+	cr := gpu.ClampCornerRadii(w, h, gpu.ScaleCornerRadii(r.CornerRadii, s))
+
 	// Fill background, rounded as the image is.
 	if r.Color.A > 0 {
 		b.usePipeline(&b.pipelines.solid)
+		b.setCornerRadii(&b.pipelines.solid, cr)
 		b.drawQuad(x, y, w, h, r.Color, r.ClipRadius*s, 0)
 	}
 
@@ -338,6 +349,7 @@ func (b *Backend) drawImage(r *gui.RenderCmd) {
 	gogl.BindTexture(gogl.TEXTURE_2D, tex.id)
 
 	b.usePipeline(&b.pipelines.imageClip)
+	b.setCornerRadii(&b.pipelines.imageClip, cr)
 	if b.pipelines.imageClip.uTex >= 0 {
 		gogl.Uniform1i(b.pipelines.imageClip.uTex, 0)
 	}
@@ -704,6 +716,7 @@ func (b *Backend) beginStencilClip(r *gui.RenderCmd) {
 
 	// Draw rounded-rect mask using stencil pipeline.
 	b.usePipeline(&b.pipelines.stencil)
+	b.setCornerRadii(&b.pipelines.stencil, gpu.ClampCornerRadii(r.W*s, r.H*s, gpu.ScaleCornerRadii(r.CornerRadii, s)))
 	b.drawQuad(r.X*s, r.Y*s, r.W*s, r.H*s,
 		gui.White, r.Radius*s, 0)
 
@@ -723,6 +736,7 @@ func (b *Backend) endStencilClip(r *gui.RenderCmd) {
 	gogl.ColorMask(false, false, false, false)
 
 	b.usePipeline(&b.pipelines.stencil)
+	b.setCornerRadii(&b.pipelines.stencil, gpu.ClampCornerRadii(r.W*s, r.H*s, gpu.ScaleCornerRadii(r.CornerRadii, s)))
 	b.drawQuad(r.X*s, r.Y*s, r.W*s, r.H*s,
 		gui.White, r.Radius*s, 0)
 

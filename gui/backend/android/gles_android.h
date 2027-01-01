@@ -37,6 +37,7 @@ void glesSetPipeline(int id);
 void glesSetMVP(const float* m);
 void glesSetTM(const float* m);
 void glesSetTM2(const float* m);
+void glesSetCornerRadii(const float* cr);
 void glesSetBuiltins(const float* m);
 
 // Scissor

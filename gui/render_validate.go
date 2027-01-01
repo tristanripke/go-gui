@@ -117,18 +117,25 @@ func validClipCmd(r RenderCmd) bool {
 		r.W >= 0 && r.H >= 0
 }
 
+func f32AllFiniteCornerRadii(cr [4]float32) bool {
+	return f32AllFinite4(cr[0], cr[1], cr[2], cr[3])
+}
+
 func validRectCmd(r RenderCmd) bool {
 	return f32AllFinite5(r.X, r.Y, r.W, r.H, r.Radius) &&
+		f32AllFiniteCornerRadii(r.CornerRadii) &&
 		r.W >= 0 && r.H >= 0
 }
 
 func validStrokeRectCmd(r RenderCmd) bool {
 	return f32AllFinite6(r.X, r.Y, r.W, r.H, r.Radius, r.Thickness) &&
+		f32AllFiniteCornerRadii(r.CornerRadii) &&
 		r.W >= 0 && r.H >= 0 && r.Thickness > 0
 }
 
 func validGradientCmd(r RenderCmd) bool {
 	return f32AllFinite5(r.X, r.Y, r.W, r.H, r.Radius) &&
+		f32AllFiniteCornerRadii(r.CornerRadii) &&
 		r.W >= 0 && r.H >= 0 && r.Gradient != nil
 }
 
@@ -175,6 +182,7 @@ func validLayoutTransformedCmd(r RenderCmd) bool {
 func validImageCmd(r RenderCmd) bool {
 	return f32AllFinite4(r.X, r.Y, r.W, r.H) &&
 		r.W > 0 && r.H > 0 && f32IsFinite(r.ClipRadius) &&
+		f32AllFiniteCornerRadii(r.CornerRadii) &&
 		f32IsFinite(r.Opacity) && r.Opacity >= 0 && r.Opacity <= 1
 }
 
@@ -254,16 +262,19 @@ func validFilterBeginCmd(r RenderCmd) bool {
 
 func validStencilCmd(r RenderCmd) bool {
 	return f32AllFinite5(r.X, r.Y, r.W, r.H, r.Radius) &&
+		f32AllFiniteCornerRadii(r.CornerRadii) &&
 		r.W > 0 && r.H > 0 && r.StencilDepth > 0
 }
 
 func validGradientBorderCmd(r RenderCmd) bool {
 	return f32AllFinite6(r.X, r.Y, r.W, r.H, r.Radius, r.Thickness) &&
+		f32AllFiniteCornerRadii(r.CornerRadii) &&
 		r.W >= 0 && r.H >= 0 && r.Thickness > 0 && r.Gradient != nil
 }
 
 func validShadowCmd(r RenderCmd) bool {
 	return f32AllFinite6(r.X, r.Y, r.W, r.H, r.BlurRadius, r.Radius) &&
+		f32AllFiniteCornerRadii(r.CornerRadii) &&
 		r.W >= 0 && r.H >= 0 &&
 		f32AllFinite2(r.OffsetX, r.OffsetY) &&
 		f32IsFinite(r.Spread) && r.Spread >= 0 && r.Spread <= maxShadowSpread
@@ -271,6 +282,7 @@ func validShadowCmd(r RenderCmd) bool {
 
 func validBlurCmd(r RenderCmd) bool {
 	return f32AllFinite5(r.X, r.Y, r.W, r.H, r.BlurRadius) &&
+		f32AllFiniteCornerRadii(r.CornerRadii) &&
 		r.W >= 0 && r.H >= 0
 }
 
