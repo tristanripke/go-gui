@@ -31,13 +31,17 @@ func (n *nativePlatform) ShowWindow() {}
 func (n *nativePlatform) HideWindow() {}
 
 // No window system here to place a window in.
-func (n *nativePlatform) MinimizeWindow()                  {}
-func (n *nativePlatform) MaximizeWindow()                  {}
-func (n *nativePlatform) RestoreWindow()                   {}
-func (n *nativePlatform) SetWindowFullscreen(_ bool)       {}
-func (n *nativePlatform) ResizeWindow(_, _ int)            {}
-func (n *nativePlatform) MoveWindow(_, _ int)              {}
-func (n *nativePlatform) WindowPosition() (int, int, bool) { return 0, 0, false }
+func (n *nativePlatform) MinimizeWindow()                           {}
+func (n *nativePlatform) MaximizeWindow()                           {}
+func (n *nativePlatform) RestoreWindow()                            {}
+func (n *nativePlatform) SetWindowFullscreen(_ bool)                {}
+func (n *nativePlatform) ResizeWindow(_, _ int)                     {}
+func (n *nativePlatform) MoveWindow(_, _ int)                       {}
+func (n *nativePlatform) WindowPosition() (int, int, bool)          { return 0, 0, false }
+func (n *nativePlatform) GlobalCursorPos() (float32, float32, bool) { return 0, 0, false }
+func (n *nativePlatform) WindowScreenBounds() (float32, float32, float32, float32, bool) {
+	return 0, 0, 0, 0, false
+}
 
 // No monitor or frame to report here.
 func (n *nativePlatform) WindowScreen() (gui.Screen, bool) { return gui.Screen{}, false }

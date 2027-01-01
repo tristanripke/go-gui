@@ -229,6 +229,16 @@ func (n *nativePlatform) WindowFrameInsets() (gui.Insets, bool) {
 	return metalWindowFrameInsets(n.window)
 }
 
+// GlobalCursorPos returns the pointer position in y-down desktop points.
+func (n *nativePlatform) GlobalCursorPos() (x, y float32, ok bool) {
+	return metalGlobalCursorPos()
+}
+
+// WindowScreenBounds returns the window frame in y-down desktop points.
+func (n *nativePlatform) WindowScreenBounds() (x, y, w, h float32, ok bool) {
+	return metalWindowScreenBounds(n.window)
+}
+
 // --- Spell check ---
 
 func (n *nativePlatform) SpellCheck(text string) []gui.SpellRange {

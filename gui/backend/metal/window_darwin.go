@@ -532,9 +532,8 @@ func metalWindowResize(w *macWindow, width, height int) {
 // desktop coordinates are measured from. It turns AppKit's y-up points
 // into the y-down desktop coordinates that Window.Position reports.
 func desktopHeight() float64 {
-	screens := darwinffi.Class("NSScreen").Send(darwinffi.Sel("screens"))
-	first := screens.Send(darwinffi.Sel("firstObject"))
-	return objc.Send[nsRect](first, sels.frame).H
+	h, _ := desktopHeightOK()
+	return h
 }
 
 func metalWindowMove(w *macWindow, x, y int) {

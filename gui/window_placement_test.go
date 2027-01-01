@@ -266,3 +266,59 @@ func TestResizeReachesUnfocusedWindow(t *testing.T) {
 		t.Errorf("size = %d×%d, want 640×480", ww, wh)
 	}
 }
+
+type screenGeoPlatform struct {
+	noopNativePlatform
+	cx, cy   float32
+	cursorOK bool
+	bx, by   float32
+	bw, bh   float32
+	boundsOK bool
+}
+
+func (p *screenGeoPlatform) GlobalCursorPos() (float32, float32, bool) {
+	return p.cx, p.cy, p.cursorOK
+}
+
+func (p *screenGeoPlatform) WindowScreenBounds() (float32, float32, float32, float32, bool) {
+	return p.bx, p.by, p.bw, p.bh, p.boundsOK
+}
+
+func TestScreenCursorAndBounds(t *testing.T) {
+	t.Parallel()
+	var nilWin *Window
+	if _, _, ok := nilWin.ScreenCursorPos(); ok {
+		t.Error("nil window reported ScreenCursorPos")
+	}
+	if _, _, _, _, ok := nilWin.ScreenBounds(); ok {
+		t.Error("nil window reported ScreenBounds")
+	}
+
+	w := NewTestWindow(t, WindowCfg{})
+	if _, _, ok := w.ScreenCursorPos(); ok {
+		t.Error("headless window reported ScreenCursorPos")
+	}
+	if _, _, _, _, ok := w.ScreenBounds(); ok {
+		t.Error("headless window reported ScreenBounds")
+	}
+
+	w.SetNativePlatform(&noopNativePlatform{})
+	if _, _, ok := w.ScreenCursorPos(); ok {
+		t.Error("noop platform reported ScreenCursorPos")
+	}
+	if _, _, _, _, ok := w.ScreenBounds(); ok {
+		t.Error("noop platform reported ScreenBounds")
+	}
+
+	w.SetNativePlatform(&screenGeoPlatform{
+		cx: 1250, cy: 420, cursorOK: true,
+		bx: 100, by: 50, bw: 900, bh: 700, boundsOK: true,
+	})
+	if x, y, ok := w.ScreenCursorPos(); !ok || x != 1250 || y != 420 {
+		t.Errorf("ScreenCursorPos = (%v, %v, %v), want (1250, 420, true)", x, y, ok)
+	}
+	if x, y, bw, bh, ok := w.ScreenBounds(); !ok || x != 100 || y != 50 || bw != 900 || bh != 700 {
+		t.Errorf("ScreenBounds = (%v, %v, %v, %v, %v), want (100, 50, 900, 700, true)",
+			x, y, bw, bh, ok)
+	}
+}

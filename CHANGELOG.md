@@ -10,6 +10,12 @@ and this project adheres to
 
 ### Added
 
+- **Global cursor position and window screen bounds.** `Window.ScreenCursorPos`
+  and `Window.ScreenBounds` report the pointer location and outer window
+  rectangle in OS desktop coordinates (y-down physical pixels on Windows and
+  X11, y-down points on macOS) for multi-window drag and redocking workflows,
+  returning `ok == false` on platforms that do not expose global placement
+  (Wayland, web, iOS, and Android).
 - **An app can read the reduced-motion setting (#1724).**
   `Window.PrefersReducedMotion` reports whether the system asks for reduced
   motion, so an app can skip or shorten its own animations. It is false with no

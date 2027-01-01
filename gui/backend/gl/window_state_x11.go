@@ -325,3 +325,57 @@ func (n *nativePlatform) WindowPosition() (x, y int, ok bool) {
 	}
 	return int(t.DstX), int(t.DstY), true
 }
+
+// GlobalCursorPos returns the pointer position in X11 root-window
+// pixels (y-down). Wayland does not expose global pointer coordinates.
+func (n *nativePlatform) GlobalCursorPos() (x, y float32, ok bool) {
+	if n == nil || n.b == nil {
+		return 0, 0, false
+	}
+	p := n.plat()
+	if p.wl != nil || p.conn == nil || p.root == 0 {
+		return 0, 0, false
+	}
+	q, err := xproto.QueryPointer(p.conn, p.root).Reply()
+	if err != nil || q == nil {
+		return 0, 0, false
+	}
+	return float32(q.RootX), float32(q.RootY), true
+}
+
+// x11OuterBounds expands the client-window geometry by the WM's
+// _NET_FRAME_EXTENTS so X11 WindowScreenBounds reports the outer frame
+// rectangle matching Win32 GetWindowRect and macOS NSWindow.frame.
+func x11OuterBounds(
+	clientX, clientY int16, clientW, clientH uint16, ext gui.Insets,
+) (x, y, w, h float32) {
+	return float32(int(clientX) - ext.Left),
+		float32(int(clientY) - ext.Top),
+		float32(int(clientW) + ext.Left + ext.Right),
+		float32(int(clientH) + ext.Top + ext.Bottom)
+}
+
+// WindowScreenBounds returns the outer window rectangle in X11
+// root-window pixels (y-down), matching GlobalCursorPos, Win32
+// GetWindowRect, and macOS NSWindow.frame. Returns false on Wayland or
+// when the window is iconified.
+func (n *nativePlatform) WindowScreenBounds() (x, y, w, h float32, ok bool) {
+	if n == nil || n.b == nil {
+		return 0, 0, 0, 0, false
+	}
+	p := n.plat()
+	if p.wl != nil || p.conn == nil || p.window == 0 || p.root == 0 || p.iconified() {
+		return 0, 0, 0, 0, false
+	}
+	t, err := xproto.TranslateCoordinates(p.conn, p.window, p.root, 0, 0).Reply()
+	if err != nil || t == nil {
+		return 0, 0, 0, 0, false
+	}
+	g, err := xproto.GetGeometry(p.conn, xproto.Drawable(p.window)).Reply()
+	if err != nil || g == nil {
+		return 0, 0, 0, 0, false
+	}
+	ext, _ := p.frameExtents()
+	x, y, w, h = x11OuterBounds(t.DstX, t.DstY, g.Width, g.Height, ext)
+	return x, y, w, h, true
+}

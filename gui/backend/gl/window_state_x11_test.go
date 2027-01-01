@@ -103,5 +103,24 @@ func TestWindowStateNoConnection(t *testing.T) {
 		if _, _, ok := n.WindowPosition(); ok {
 			t.Error("WindowPosition ok = true with no connection")
 		}
+		if _, _, ok := n.GlobalCursorPos(); ok {
+			t.Error("GlobalCursorPos ok = true with no connection")
+		}
+		if _, _, _, _, ok := n.WindowScreenBounds(); ok {
+			t.Error("WindowScreenBounds ok = true with no connection")
+		}
+	}
+}
+
+func TestX11OuterBoundsIncludesFrameExtents(t *testing.T) {
+	t.Parallel()
+	ext := gui.Insets{Left: 4, Right: 4, Top: 32, Bottom: 6}
+	x, y, w, h := x11OuterBounds(100, 80, 800, 600, ext)
+	if x != 96 || y != 48 || w != 808 || h != 638 {
+		t.Errorf("x11OuterBounds = (%v, %v, %v, %v), want (96, 48, 808, 638)", x, y, w, h)
+	}
+	fx, fy, fw, fh := x11OuterBounds(100, 80, 800, 600, gui.Insets{})
+	if fx != 100 || fy != 80 || fw != 800 || fh != 600 {
+		t.Errorf("frameless x11OuterBounds = (%v, %v, %v, %v), want (100, 80, 800, 600)", fx, fy, fw, fh)
 	}
 }

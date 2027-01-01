@@ -161,3 +161,50 @@ func metalWindowFrameInsets(w *macWindow) (gui.Insets, bool) {
 		darwinffi.Sel("contentRectForFrameRect:"), frame)
 	return frameInsets(frame, content), true
 }
+
+// desktopHeightOK returns the height of the primary screen and whether
+// any screen is attached.
+func desktopHeightOK() (float64, bool) {
+	loadObjc()
+	screens := darwinffi.Class("NSScreen").Send(darwinffi.Sel("screens"))
+	if screens == 0 {
+		return 0, false
+	}
+	first := screens.Send(darwinffi.Sel("firstObject"))
+	if first == 0 {
+		return 0, false
+	}
+	return msgRect(first, sels.frame).H, true
+}
+
+// metalGlobalCursorPos returns the global pointer location in y-down
+// desktop points, matching metalWindowGetPosition and
+// metalWindowScreenBounds.
+func metalGlobalCursorPos() (x, y float32, ok bool) {
+	loadObjc()
+	pool := darwinffi.PoolPush()
+	defer darwinffi.PoolPop(pool)
+	dh, hasScreen := desktopHeightOK()
+	if !hasScreen || objs.nsEvent == 0 {
+		return 0, 0, false
+	}
+	loc := msgPoint(objs.nsEvent, darwinffi.Sel("mouseLocation"))
+	return float32(loc.X), float32(dh - loc.Y), true
+}
+
+// metalWindowScreenBounds reports the outer NSWindow frame in y-down
+// desktop points. ok is false for a nil, closed, or minimized window.
+func metalWindowScreenBounds(w *macWindow) (x, y, width, height float32, ok bool) {
+	if w == nil || w.ns == 0 || w.closed || w.isMiniaturized() {
+		return 0, 0, 0, 0, false
+	}
+	pool := darwinffi.PoolPush()
+	defer darwinffi.PoolPop(pool)
+	dh, hasScreen := desktopHeightOK()
+	if !hasScreen {
+		return 0, 0, 0, 0, false
+	}
+	frame := msgRect(w.ns, sels.frame)
+	return float32(frame.X), float32(dh - (frame.Y + frame.H)),
+		float32(frame.W), float32(frame.H), true
+}

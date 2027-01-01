@@ -172,6 +172,31 @@ func (w *Window) Position() (x, y int, ok bool) {
 	return w.nativePlatform.WindowPosition()
 }
 
+// ScreenCursorPos returns the global pointer position in OS desktop
+// coordinates (y-down: physical pixels on Windows and X11, points on
+// macOS), matching Position and ScreenBounds. ok is false where the OS
+// does not expose global pointer coordinates (Wayland, web, iOS,
+// Android), on a nil or destroyed window, or before a backend attaches.
+func (w *Window) ScreenCursorPos() (x, y float32, ok bool) {
+	if w == nil || w.destroyed.Load() || w.nativePlatform == nil {
+		return 0, 0, false
+	}
+	return w.nativePlatform.GlobalCursorPos()
+}
+
+// ScreenBounds returns the window's bounding rectangle in OS desktop
+// coordinates (y-down: physical pixels on Windows and X11, points on
+// macOS), matching ScreenCursorPos. ok is false where the OS does not
+// expose window placement (Wayland, web, iOS, Android), while
+// minimized, on a nil or destroyed window, or before a backend
+// attaches.
+func (w *Window) ScreenBounds() (x, y, width, height float32, ok bool) {
+	if w == nil || w.destroyed.Load() || w.nativePlatform == nil {
+		return 0, 0, 0, 0, false
+	}
+	return w.nativePlatform.WindowScreenBounds()
+}
+
 // SetPosition moves the window so the content area's top-left corner
 // lands at x, y, in the units Position returns, so
 // SetPosition(Position()) moves nothing. No-op while maximized or

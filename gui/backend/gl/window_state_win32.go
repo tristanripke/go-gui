@@ -24,6 +24,7 @@ var (
 	pIsZoomed           = user32.NewProc("IsZoomed")
 	pIsIconic           = user32.NewProc("IsIconic")
 	pGetWindowRect      = user32.NewProc("GetWindowRect")
+	pGetCursorPos       = user32.NewProc("GetCursorPos")
 	pGetWindowPlacement = user32.NewProc("GetWindowPlacement")
 	pSetWindowPlacement = user32.NewProc("SetWindowPlacement")
 )
@@ -121,6 +122,33 @@ func (n *nativePlatform) WindowPosition() (x, y int, ok bool) {
 	}
 	p := clientOrigin(n.b.plat.hwnd)
 	return int(p.x), int(p.y), true
+}
+
+// GlobalCursorPos returns the global pointer position in physical
+// virtual-screen pixels (y-down), matching WindowPosition and
+// WindowScreenBounds.
+func (n *nativePlatform) GlobalCursorPos() (x, y float32, ok bool) {
+	var pt pointL
+	r, _, _ := pGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
+	if r == 0 {
+		return 0, 0, false
+	}
+	return float32(pt.x), float32(pt.y), true
+}
+
+// WindowScreenBounds returns the outer window rectangle in physical
+// virtual-screen pixels (y-down), matching GlobalCursorPos.
+func (n *nativePlatform) WindowScreenBounds() (x, y, w, h float32, ok bool) {
+	if n == nil || n.b == nil || n.b.plat.hwnd == 0 || isIconic(n.b.plat.hwnd) {
+		return 0, 0, 0, 0, false
+	}
+	var rc rectW
+	r, _, _ := pGetWindowRect.Call(n.b.plat.hwnd, uintptr(unsafe.Pointer(&rc)))
+	if r == 0 {
+		return 0, 0, 0, 0, false
+	}
+	return float32(rc.left), float32(rc.top),
+		float32(rc.right - rc.left), float32(rc.bottom - rc.top), true
 }
 
 // windowOp runs one posted request. gui refuses a state change on a

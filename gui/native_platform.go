@@ -122,6 +122,13 @@ type nativeWindowState interface {
 	// WindowPosition returns the content area's position; ok is false
 	// where the OS does not say.
 	WindowPosition() (x, y int, ok bool)
+	// GlobalCursorPos returns the pointer position in global OS desktop
+	// coordinates (the same coordinate space as WindowPosition and
+	// WindowScreenBounds); ok is false where the OS does not say.
+	GlobalCursorPos() (x, y float32, ok bool)
+	// WindowScreenBounds returns the window's bounding rectangle in
+	// global OS desktop coordinates; ok is false where the OS does not say.
+	WindowScreenBounds() (x, y, w, h float32, ok bool)
 }
 
 // nativeScreen reports the monitor around the window and the window's frame

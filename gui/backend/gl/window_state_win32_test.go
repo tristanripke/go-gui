@@ -419,3 +419,27 @@ func TestScreenAndFrameInsets(t *testing.T) {
 		t.Errorf("WindowScreens has %d primary monitors: %+v", primaries, list)
 	}
 }
+
+func TestGlobalCursorPosAndScreenBounds(t *testing.T) {
+	b := newPlacedWindow(t)
+	n := &nativePlatform{b: b}
+
+	if _, _, ok := n.GlobalCursorPos(); !ok {
+		t.Skip("GetCursorPos unavailable in this session")
+	}
+
+	want := outerRect(b.plat.hwnd)
+	x, y, w, h, ok := n.WindowScreenBounds()
+	if !ok {
+		t.Fatal("WindowScreenBounds ok = false for live window")
+	}
+	if int32(x) != want.left || int32(y) != want.top ||
+		int32(w) != want.right-want.left || int32(h) != want.bottom-want.top {
+		t.Errorf("WindowScreenBounds = (%v,%v %vx%v), want %+v", x, y, w, h, want)
+	}
+
+	var bare nativePlatform
+	if _, _, _, _, ok := bare.WindowScreenBounds(); ok {
+		t.Error("WindowScreenBounds ok = true with no backend")
+	}
+}
