@@ -6,9 +6,9 @@ package svg
 //
 // Helpers that take raw opening-tag strings (findAttr,
 // findAttrOrStyle, computeStyle, shape/animation parsers) keep
-// their signatures. The walker hands them the reconstructed OpenTag
-// text of the current node, so the entire attribute-read path is
-// unchanged from the old string-scan backbone.
+// their signatures. Hot-path shape/style helpers read Attrs directly
+// via xmlNode.attr, and rare callers lazily materialize OpenTag or
+// AttrMap via ensureOpenTag / ensureAttrMap.
 //
 // For elements whose body content is needed as text (<text>,
 // <tspan>, <textPath>), the decoder's concatenated character data
@@ -24,6 +24,19 @@ import (
 	"strings"
 )
 
+// svgTreeMeta summarizes rare features seen while decoding an SVG tree
+// so parseSvgWith can skip unused pre-passes (<use>, <defs>, <style>,
+// gradients, filters, clip paths) in O(1).
+type svgTreeMeta struct {
+	hasStyle  bool
+	hasUse    bool
+	hasDefs   bool
+	hasClip   bool
+	hasGrad   bool
+	hasFilter bool
+	hasText   bool
+}
+
 // xmlAttr stores one attribute in the authored name form. xlink: and
 // xml: prefixes are preserved so findAttr(openTag, "xlink:href")
 // matches. Other namespaces fall back to the local name.
@@ -36,8 +49,8 @@ type xmlAttr struct {
 type xmlNode struct {
 	Name      string            // local tag name
 	Attrs     []xmlAttr         // authored order
-	AttrMap   map[string]string // fast lookup by authored name
-	OpenTag   string            // reconstructed "<name a=b c=d>" or "<name .../>"
+	AttrMap   map[string]string // fast lookup by authored name (lazy when decoded via parseSvgWith)
+	OpenTag   string            // reconstructed "<name a=b c=d>" or "<name .../>" (lazy when decoded via parseSvgWith)
 	Leading   string            // text content before first child element
 	Text      string            // all character data concatenated (trimmed on use)
 	Tail      string            // text following this node's close tag, before the next sibling
@@ -45,10 +58,120 @@ type xmlNode struct {
 	SelfClose bool
 }
 
-// decodeSvgTree parses an SVG document into an xmlNode tree.
-// Returns the root element (the outermost tag) or an error if the
-// document is malformed or exceeds limits.
+// attr returns the last attribute value matching name (matching
+// AttrMap last-write-wins semantics) without allocating a map.
+func (n *xmlNode) attr(name string) (string, bool) {
+	for _, a := range slices.Backward(n.Attrs) {
+		if a.Name == name {
+			return a.Value, true
+		}
+	}
+	return "", false
+}
+
+// attrVal returns the attribute value for name, or "" if absent.
+func (n *xmlNode) attrVal(name string) string {
+	v, _ := n.attr(name)
+	return v
+}
+
+// ensureAttrMap populates n.AttrMap lazily for callers that require a
+// map (CSS attribute selectors, <use> expansion, nested <svg>).
+func (n *xmlNode) ensureAttrMap() map[string]string {
+	if n.AttrMap == nil && len(n.Attrs) > 0 {
+		m := make(map[string]string, len(n.Attrs))
+		for _, a := range n.Attrs {
+			m[a.Name] = a.Value
+		}
+		n.AttrMap = m
+	}
+	return n.AttrMap
+}
+
+// ensureOpenTag populates n.OpenTag lazily for rare helpers (<text>,
+// <animate>, <use>) that still scan raw opening-tag text.
+func (n *xmlNode) ensureOpenTag() string {
+	if n.OpenTag == "" && n.Name != "" {
+		n.OpenTag = buildOpenTag(n.Name, n.Attrs, n.SelfClose)
+	}
+	return n.OpenTag
+}
+
+// populateCompatTree fills AttrMap and OpenTag recursively for legacy
+// paths (<use> expansion, tests calling decodeSvgTree directly).
+func populateCompatTree(n *xmlNode) {
+	if n == nil {
+		return
+	}
+	if n.AttrMap == nil {
+		n.AttrMap = make(map[string]string, len(n.Attrs))
+		for _, a := range n.Attrs {
+			n.AttrMap[a.Name] = a.Value
+		}
+	}
+	if n.OpenTag == "" {
+		n.OpenTag = buildOpenTag(n.Name, n.Attrs, n.SelfClose)
+	}
+	for i := range n.Children {
+		populateCompatTree(&n.Children[i])
+	}
+}
+
+// decodeSvgTree parses an SVG document into an xmlNode tree with
+// eager AttrMap and OpenTag compatibility fields populated.
 func decodeSvgTree(content string) (*xmlNode, error) {
+	root, _, err := decodeSvgTreeWithMeta(content, true)
+	return root, err
+}
+
+func recordSvgTagMeta(meta *svgTreeMeta, local string) {
+	switch local {
+	case "style":
+		meta.hasStyle = true
+	case "use":
+		meta.hasUse = true
+	case "defs":
+		meta.hasDefs = true
+	case "clipPath":
+		meta.hasClip = true
+	case "linearGradient", "radialGradient":
+		meta.hasGrad = true
+	case "filter":
+		meta.hasFilter = true
+	case "text":
+		meta.hasText = true
+	}
+}
+
+func buildDecodedXMLNode(t xml.StartElement, eagerCompat bool) xmlNode {
+	n := xmlNode{Name: t.Name.Local}
+	if len(t.Attr) > 0 {
+		n.Attrs = make([]xmlAttr, 0, len(t.Attr))
+	}
+	if eagerCompat {
+		n.AttrMap = make(map[string]string, len(t.Attr))
+	}
+	for _, a := range t.Attr {
+		name := attrAuthoredName(a.Name)
+		if name == "" || len(a.Value) > maxAttrLen {
+			continue
+		}
+		n.Attrs = append(n.Attrs, xmlAttr{Name: name, Value: a.Value})
+		if eagerCompat {
+			n.AttrMap[name] = a.Value
+		}
+	}
+	if eagerCompat {
+		n.OpenTag = buildOpenTag(n.Name, n.Attrs, false)
+	}
+	return n
+}
+
+// decodeSvgTreeWithMeta parses an SVG document into an xmlNode tree via
+// stdlib encoding/xml, returning feature presence flags for parseSvgWith.
+// When eagerCompat is false, AttrMap and OpenTag are left for lazy
+// construction via ensureAttrMap / ensureOpenTag.
+func decodeSvgTreeWithMeta(content string, eagerCompat bool) (*xmlNode, svgTreeMeta, error) {
 	dec := xml.NewDecoder(strings.NewReader(content))
 	dec.Strict = true
 	// HTML entities are not enabled by default; SVG assets use named
@@ -56,6 +179,7 @@ func decodeSvgTree(content string) (*xmlNode, error) {
 	dec.Entity = xml.HTMLEntity
 
 	var root *xmlNode
+	var meta svgTreeMeta
 	stack := make([]*xmlNode, 0, 16)
 	// Parallel builder stack avoids O(N²) string concatenation when a
 	// hostile <text> body is delivered as many small CharData chunks.
@@ -80,35 +204,22 @@ func decodeSvgTree(content string) (*xmlNode, error) {
 			if err == io.EOF {
 				break
 			}
-			return nil, fmt.Errorf("svg: decode XML: %w", err)
+			return nil, meta, fmt.Errorf("svg: decode XML: %w", err)
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
 			elemCount++
 			if elemCount > maxElements {
-				return nil, errors.New("svg: element limit exceeded")
+				return nil, meta, errors.New("svg: element limit exceeded")
 			}
 			depth++
 			if depth > maxGroupDepth+8 {
 				// +8 slack vs group depth: the root and defs can
 				// wrap genuine group nesting.
-				return nil, errors.New("svg: depth limit exceeded")
+				return nil, meta, errors.New("svg: depth limit exceeded")
 			}
-			n := xmlNode{Name: t.Name.Local}
-			n.Attrs = make([]xmlAttr, 0, len(t.Attr))
-			n.AttrMap = make(map[string]string, len(t.Attr))
-			for _, a := range t.Attr {
-				name := attrAuthoredName(a.Name)
-				if name == "" {
-					continue
-				}
-				if len(a.Value) > maxAttrLen {
-					continue
-				}
-				n.Attrs = append(n.Attrs, xmlAttr{Name: name, Value: a.Value})
-				n.AttrMap[name] = a.Value
-			}
-			n.OpenTag = buildOpenTag(n.Name, n.Attrs, false)
+			recordSvgTagMeta(&meta, t.Name.Local)
+			n := buildDecodedXMLNode(t, eagerCompat)
 			if len(stack) == 0 {
 				// Attach to root holder. We defer until EndElement to
 				// finalize the node.
@@ -132,7 +243,7 @@ func decodeSvgTree(content string) (*xmlNode, error) {
 			bstack = append(bstack, &bldrFrame{pendingTailIdx: -1})
 		case xml.EndElement:
 			if len(stack) == 0 {
-				return nil, fmt.Errorf("svg: unbalanced close </%s>",
+				return nil, meta, fmt.Errorf("svg: unbalanced close </%s>",
 					t.Name.Local)
 			}
 			top := stack[len(stack)-1]
@@ -182,16 +293,16 @@ func decodeSvgTree(content string) (*xmlNode, error) {
 	}
 
 	if len(stack) != 0 {
-		return nil, fmt.Errorf("svg: unterminated element <%s>",
+		return nil, meta, fmt.Errorf("svg: unterminated element <%s>",
 			stack[len(stack)-1].Name)
 	}
 	if root == nil {
-		return nil, errors.New("svg: no root element")
+		return nil, meta, errors.New("svg: no root element")
 	}
-	// Finalize: emit self-closing OpenTag for childless empty nodes
-	// so helpers that inspect the closing "/>" see the right form.
-	finalizeSelfClose(root)
-	return root, nil
+	// Finalize: mark childless empty nodes as self-closing (and rebuild
+	// OpenTag when eagerCompat populated it).
+	finalizeSelfClose(root, eagerCompat)
+	return root, meta, nil
 }
 
 // attrAuthoredName reconstructs the authored attribute name from
@@ -271,14 +382,16 @@ func writeAttrEscaped(b *strings.Builder, v string) {
 
 // finalizeSelfClose walks the tree and marks nodes with no children
 // and no text content as self-closing, rewriting OpenTag to the />
-// form. Matches the old scanner's isSelfClosing detection.
-func finalizeSelfClose(n *xmlNode) {
+// form when rebuildOpenTag is true.
+func finalizeSelfClose(n *xmlNode, rebuildOpenTag bool) {
 	if len(n.Children) == 0 && strings.TrimSpace(n.Text) == "" {
 		n.SelfClose = true
-		n.OpenTag = buildOpenTag(n.Name, n.Attrs, true)
+		if rebuildOpenTag {
+			n.OpenTag = buildOpenTag(n.Name, n.Attrs, true)
+		}
 	}
 	for i := range n.Children {
-		finalizeSelfClose(&n.Children[i])
+		finalizeSelfClose(&n.Children[i], rebuildOpenTag)
 	}
 }
 

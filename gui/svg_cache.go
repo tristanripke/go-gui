@@ -266,37 +266,28 @@ func buildDefsPathDataCache(
 	if (len(textPaths) == 0 && len(filtered) == 0) || len(defsPaths) == 0 {
 		return nil
 	}
-	pathIDs := make(map[string]struct{}, len(textPaths))
-	for i := range textPaths {
-		id := textPaths[i].PathID
-		if id != "" {
-			pathIDs[id] = struct{}{}
+	var cached map[string]cachedDefsPathData
+	addID := func(pathID string) {
+		if pathID == "" {
+			return
 		}
-	}
-	for i := range filtered {
-		for j := range filtered[i].TextPaths {
-			id := filtered[i].TextPaths[j].PathID
-			if id != "" {
-				pathIDs[id] = struct{}{}
-			}
+		if _, seen := cached[pathID]; seen {
+			return
 		}
-	}
-	if len(pathIDs) == 0 {
-		return nil
-	}
-	cached := make(map[string]cachedDefsPathData, len(pathIDs))
-	for pathID := range pathIDs {
 		d, ok := defsPaths[pathID]
 		if !ok {
-			continue
+			return
 		}
 		polyline := flattenDefsPath(d, scale)
 		if len(polyline) < 4 {
-			continue
+			return
 		}
 		table, totalLen := buildArcLengthTable(polyline)
 		if table == nil || !f32IsFinite(totalLen) || totalLen <= 0 {
-			continue
+			return
+		}
+		if cached == nil {
+			cached = make(map[string]cachedDefsPathData, max(len(textPaths), 1))
 		}
 		cached[pathID] = cachedDefsPathData{
 			polyline: polyline,
@@ -304,8 +295,13 @@ func buildDefsPathDataCache(
 			totalLen: totalLen,
 		}
 	}
-	if len(cached) == 0 {
-		return nil
+	for i := range textPaths {
+		addID(textPaths[i].PathID)
+	}
+	for i := range filtered {
+		for j := range filtered[i].TextPaths {
+			addID(filtered[i].TextPaths[j].PathID)
+		}
 	}
 	return cached
 }

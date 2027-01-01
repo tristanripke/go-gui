@@ -117,7 +117,7 @@ func parseAnimateMotionElement(
 	if inherited.GroupID == "" {
 		return gui.SvgAnimation{}, false
 	}
-	elem := n.OpenTag
+	elem := n.ensureOpenTag()
 	dur := parseDuration(elem)
 	if dur <= 0 {
 		return gui.SvgAnimation{}, false

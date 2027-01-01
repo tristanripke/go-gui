@@ -45,7 +45,7 @@ func parseDefsClipPaths(root *xmlNode) map[string][]vectorPath {
 	var nodes []*xmlNode
 	findAllByName(root, "clipPath", &nodes)
 	for _, cp := range nodes {
-		clipID := cp.AttrMap["id"]
+		clipID := cp.attrVal("id")
 		if clipID == "" {
 			continue
 		}
@@ -67,35 +67,26 @@ func parseDefsGradients(root *xmlNode) map[string]gui.SvgGradientDef {
 	var nodes []*xmlNode
 	findAllByName(root, "linearGradient", &nodes)
 	for _, lg := range nodes {
-		gradID := lg.AttrMap["id"]
+		gradID := lg.attrVal("id")
 		if gradID == "" {
 			continue
 		}
 
-		unitsStr := lg.AttrMap["gradientUnits"]
+		unitsStr := lg.attrVal("gradientUnits")
 		if unitsStr == "" {
 			unitsStr = "objectBoundingBox"
 		}
 		isOBB := unitsStr != "userSpaceOnUse"
 
-		// SVG spec defaults: x1=0%, y1=0%, x2=100%, y2=0% — i.e. a
-		// horizontal left-to-right gradient when no endpoint attrs
-		// are authored. For objectBoundingBox units 100% == 1.0 in
-		// the OBB-normalized space we already produce, so fall back
-		// to that default when the attr is missing — otherwise an
-		// empty string parses to 0 and collapses x1==x2, yielding a
-		// degenerate gradient that projects every vertex to t=0.
-		// Under userSpaceOnUse, "100%" resolves against the viewport
-		// at render time and isn't known here; preserve the pre-fix
-		// behavior (default 0) for that case.
 		defX2 := float32(0)
 		if isOBB {
 			defX2 = 1
 		}
-		x1 := gradientCoordOrDefault(lg.AttrMap, "x1", isOBB, 0)
-		y1 := gradientCoordOrDefault(lg.AttrMap, "y1", isOBB, 0)
-		x2 := gradientCoordOrDefault(lg.AttrMap, "x2", isOBB, defX2)
-		y2 := gradientCoordOrDefault(lg.AttrMap, "y2", isOBB, 0)
+		lgMap := lg.ensureAttrMap()
+		x1 := gradientCoordOrDefault(lgMap, "x1", isOBB, 0)
+		y1 := gradientCoordOrDefault(lgMap, "y1", isOBB, 0)
+		x2 := gradientCoordOrDefault(lgMap, "x2", isOBB, defX2)
+		y2 := gradientCoordOrDefault(lgMap, "y2", isOBB, 0)
 
 		stops := parseGradientStops(lg)
 
@@ -103,38 +94,34 @@ func parseDefsGradients(root *xmlNode) map[string]gui.SvgGradientDef {
 			X1: x1, Y1: y1, X2: x2, Y2: y2,
 			Stops:         stops,
 			GradientUnits: unitsStr,
-			SpreadMethod:  parseSpreadMethod(lg.AttrMap["spreadMethod"]),
+			SpreadMethod:  parseSpreadMethod(lg.attrVal("spreadMethod")),
 		}
 	}
 
 	var rnodes []*xmlNode
 	findAllByName(root, "radialGradient", &rnodes)
 	for _, rg := range rnodes {
-		gradID := rg.AttrMap["id"]
+		gradID := rg.attrVal("id")
 		if gradID == "" {
 			continue
 		}
 
-		unitsStr := rg.AttrMap["gradientUnits"]
+		unitsStr := rg.attrVal("gradientUnits")
 		if unitsStr == "" {
 			unitsStr = "objectBoundingBox"
 		}
 		isOBB := unitsStr != "userSpaceOnUse"
 
-		// SVG spec defaults for radialGradient: cx=cy=r=50%, fx=cx,
-		// fy=cy. In OBB units 50% == 0.5; in userSpaceOnUse the
-		// percentages resolve against the viewport at render time —
-		// fall back to the parsed numeric (typically 0) for that
-		// case so existing fixtures don't shift.
 		defHalf := float32(0)
 		if isOBB {
 			defHalf = 0.5
 		}
-		cx := gradientCoordOrDefault(rg.AttrMap, "cx", isOBB, defHalf)
-		cy := gradientCoordOrDefault(rg.AttrMap, "cy", isOBB, defHalf)
-		r := gradientCoordOrDefault(rg.AttrMap, "r", isOBB, defHalf)
-		fx := gradientCoordOrDefault(rg.AttrMap, "fx", isOBB, cx)
-		fy := gradientCoordOrDefault(rg.AttrMap, "fy", isOBB, cy)
+		rgMap := rg.ensureAttrMap()
+		cx := gradientCoordOrDefault(rgMap, "cx", isOBB, defHalf)
+		cy := gradientCoordOrDefault(rgMap, "cy", isOBB, defHalf)
+		r := gradientCoordOrDefault(rgMap, "r", isOBB, defHalf)
+		fx := gradientCoordOrDefault(rgMap, "fx", isOBB, cx)
+		fy := gradientCoordOrDefault(rgMap, "fy", isOBB, cy)
 
 		stops := parseGradientStops(rg)
 
@@ -144,7 +131,7 @@ func parseDefsGradients(root *xmlNode) map[string]gui.SvgGradientDef {
 			IsRadial:      true,
 			Stops:         stops,
 			GradientUnits: unitsStr,
-			SpreadMethod:  parseSpreadMethod(rg.AttrMap["spreadMethod"]),
+			SpreadMethod:  parseSpreadMethod(rg.attrVal("spreadMethod")),
 		}
 	}
 	return gradients
@@ -194,7 +181,7 @@ func parseGradientStops(gradient *xmlNode) []gui.SvgGradientStop {
 		if c.Name != "stop" {
 			continue
 		}
-		stopElem := c.OpenTag
+		stopElem := c.ensureOpenTag()
 
 		offsetStr := "0"
 		if os, ok := findAttrOrStyle(stopElem, "offset"); ok {
@@ -242,8 +229,8 @@ func parseDefsPaths(root *xmlNode) map[string]string {
 			if c.Name != "path" {
 				continue
 			}
-			pid := c.AttrMap["id"]
-			d := c.AttrMap["d"]
+			pid := c.attrVal("id")
+			d := c.attrVal("d")
 			if pid == "" || d == "" {
 				continue
 			}
@@ -259,7 +246,7 @@ func parseDefsFilters(root *xmlNode) map[string]gui.SvgFilter {
 	var nodes []*xmlNode
 	findAllByName(root, "filter", &nodes)
 	for _, f := range nodes {
-		filterID := f.AttrMap["id"]
+		filterID := f.attrVal("id")
 		if filterID == "" {
 			continue
 		}
@@ -270,7 +257,7 @@ func parseDefsFilters(root *xmlNode) map[string]gui.SvgFilter {
 		// Extract stdDeviation from feGaussianBlur child.
 		stdDev := float32(0)
 		if gb := f.findChild("feGaussianBlur"); gb != nil {
-			if sd, ok := gb.AttrMap["stdDeviation"]; ok {
+			if sd, ok := gb.attr("stdDeviation"); ok {
 				stdDev = parseF32(sd)
 			}
 		}
@@ -287,7 +274,7 @@ func parseDefsFilters(root *xmlNode) map[string]gui.SvgFilter {
 				if c.Name != "feMergeNode" {
 					continue
 				}
-				if c.AttrMap["in"] == "SourceGraphic" {
+				if c.attrVal("in") == "SourceGraphic" {
 					keepSource = true
 				} else {
 					blurLayers++
@@ -300,7 +287,7 @@ func parseDefsFilters(root *xmlNode) map[string]gui.SvgFilter {
 			if c.Name != "feMergeNode" {
 				continue
 			}
-			if c.AttrMap["in"] == "SourceGraphic" {
+			if c.attrVal("in") == "SourceGraphic" {
 				keepSource = true
 			} else {
 				blurLayers++

@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 
 	"github.com/go-gui-org/go-gui/gui"
@@ -19,7 +20,7 @@ var svgTrace = os.Getenv("GOGUI_SVG_TRACE") == "1"
 
 // Parser implements gui.SvgParser.
 type Parser struct {
-	animatedScratch sync.Pool
+	tessScratchPool sync.Pool
 	byHash          map[uint64]parserCacheEntry
 	byParsed        map[*gui.SvgParsed]uint64
 	order           []uint64
@@ -75,12 +76,18 @@ func (p *Parser) ParseSvgWithOpts(
 // retention from sourceKey alone (hostile-caller DoS surface).
 // candidateSourceKeys hashes the same way so InvalidateSvgSource matches.
 func inlineSourceKey(data string) string {
-	h := sha256.New()
-	// sha256.digest.Write never errors — discard explicitly for the
-	// linter and to avoid the []byte(data) copy that Sum256 would do.
-	_, _ = io.WriteString(h, data)
 	var sum [sha256.Size]byte
-	h.Sum(sum[:0])
+	if len(data) <= 4096 {
+		var tmp [4096]byte
+		n := copy(tmp[:], data)
+		sum = sha256.Sum256(tmp[:n])
+	} else {
+		h := sha256.New()
+		// sha256.digest.Write never errors — discard explicitly for the
+		// linter and to avoid the []byte(data) copy that Sum256 would do.
+		_, _ = io.WriteString(h, data)
+		h.Sum(sum[:0])
+	}
 	var buf [7 + sha256.Size*2]byte
 	copy(buf[:7], "inline:")
 	hex.Encode(buf[7:], sum[:])
@@ -194,12 +201,66 @@ func (p *Parser) Tessellate(parsed *gui.SvgParsed, scale float32) []gui.Tessella
 // match yields one PathID; a group-id match yields every descendant
 // primitive's PathID, enabling per-path animation routing without
 // sibling-collision collapses.
+func resolveAnimationTargetsFlat(vg *vectorGraphic) {
+	totalPaths := len(vg.Paths)
+	for i := range vg.FilteredGroups {
+		totalPaths += len(vg.FilteredGroups[i].Paths)
+	}
+	if totalPaths == 0 {
+		return
+	}
+	arena := make([]uint32, 0, totalPaths)
+	for i := range vg.Animations {
+		a := &vg.Animations[i]
+		if a.GroupID == "" {
+			continue
+		}
+		reused := false
+		for j := range i {
+			if vg.Animations[j].GroupID == a.GroupID {
+				a.TargetPathIDs = vg.Animations[j].TargetPathIDs
+				reused = true
+				break
+			}
+		}
+		if reused {
+			continue
+		}
+		start := len(arena)
+		for pi := range vg.Paths {
+			p := &vg.Paths[pi]
+			if p.PathID != 0 && p.GroupID == a.GroupID {
+				arena = append(arena, p.PathID)
+			}
+		}
+		for gi := range vg.FilteredGroups {
+			ps := vg.FilteredGroups[gi].Paths
+			for pi := range ps {
+				p := &ps[pi]
+				if p.PathID != 0 && p.GroupID == a.GroupID {
+					arena = append(arena, p.PathID)
+				}
+			}
+		}
+		if len(arena) > start {
+			a.TargetPathIDs = arena[start:len(arena):len(arena)]
+		}
+	}
+}
+
 func resolveAnimationTargets(vg *vectorGraphic) {
 	if len(vg.Animations) == 0 {
 		return
 	}
-	byGroup := make(map[string][]uint32, len(vg.groupParent)+8)
-	visited := make(map[string]struct{}, 8)
+	// Fast path: flat group hierarchy (no nested animated groups) with
+	// a small animation list. Packs all TargetPathIDs into a single
+	// backing slice with zero map allocations.
+	if len(vg.groupParent) == 0 && len(vg.Animations) <= 8 {
+		resolveAnimationTargetsFlat(vg)
+		return
+	}
+	byGroup := make(map[string][]uint32, len(vg.groupParent)+4)
+	var visitedBuf [8]string
 	collect := func(paths []vectorPath) {
 		for i := range paths {
 			p := &paths[i]
@@ -207,13 +268,16 @@ func resolveAnimationTargets(vg *vectorGraphic) {
 				continue
 			}
 			gid := p.GroupID
-			clear(visited)
+			visited := visitedBuf[:0]
 			for depth := 0; gid != "" && depth < maxGroupParentDepth; depth++ {
-				if _, seen := visited[gid]; seen {
+				if slices.Contains(visited, gid) {
 					break
 				}
-				visited[gid] = struct{}{}
+				visited = append(visited, gid)
 				byGroup[gid] = append(byGroup[gid], p.PathID)
+				if len(vg.groupParent) == 0 {
+					break
+				}
 				parent, ok := vg.groupParent[gid]
 				if !ok || parent == gid {
 					break

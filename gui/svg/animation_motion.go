@@ -9,7 +9,7 @@ import (
 // motionPathD extracts the path d-string from an animateMotion:
 // first via path= attr, else via <mpath xlink:href="#id"/> child.
 func motionPathD(n *xmlNode, state *parseState) string {
-	if p, ok := n.AttrMap["path"]; ok && p != "" {
+	if p, ok := n.attr("path"); ok && p != "" {
 		return p
 	}
 	if state == nil || len(state.defsPaths) == 0 {
@@ -19,9 +19,9 @@ func motionPathD(n *xmlNode, state *parseState) string {
 	if mp == nil {
 		return ""
 	}
-	href, ok := mp.AttrMap["xlink:href"]
+	href, ok := mp.attr("xlink:href")
 	if !ok {
-		href, ok = mp.AttrMap["href"]
+		href, ok = mp.attr("href")
 	}
 	if !ok || !strings.HasPrefix(href, "#") {
 		return ""

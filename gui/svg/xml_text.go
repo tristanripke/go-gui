@@ -34,7 +34,7 @@ func prepareTextRun(s string) string {
 // a parent during their own cascade.
 func parseTextElement(n *xmlNode, computed computedStyle, state *parseState,
 	textAncestors []css.ElementInfo) {
-	elem := n.OpenTag
+	elem := n.ensureOpenTag()
 	x := attrFloat(elem, "x", 0)
 	y := attrFloat(elem, "y", 0)
 	p := buildTextAttrsFromComputed(elem, computed)
@@ -166,7 +166,7 @@ func parseTextBody(n *xmlNode, p textParentAttrs, state *parseState,
 	siblings := make([]css.ElementInfo, 0, len(n.Children))
 	for i := range n.Children {
 		c := &n.Children[i]
-		info := makeElementInfo(c.Name, c.OpenTag, i+1, false, c.AttrMap)
+		info := makeElementInfoNode(c, i+1, false, state != nil && len(state.cssRules) > 0)
 		applyPseudoState(&info, state)
 		sibsForThis := siblings
 		siblings = append(siblings, info)
@@ -223,7 +223,7 @@ func makeTextFromParent(text string, x, y float32, p textParentAttrs) gui.SvgTex
 func parseTspan(n *xmlNode, p textParentAttrs, curY *float32, state *parseState,
 	parentComputed computedStyle, info css.ElementInfo,
 	ancestors, siblings []css.ElementInfo) {
-	elem := n.OpenTag
+	elem := n.ensureOpenTag()
 	text := prepareTextRun(n.Text)
 	if text == "" {
 		return
@@ -331,7 +331,7 @@ func parseTspan(n *xmlNode, p textParentAttrs, curY *float32, state *parseState,
 
 // parseTextPathChild parses a <textPath> child element.
 func parseTextPathChild(n *xmlNode, p textParentAttrs, state *parseState) {
-	elem := n.OpenTag
+	elem := n.ensureOpenTag()
 	text := prepareTextRun(n.Text)
 	if text == "" {
 		return

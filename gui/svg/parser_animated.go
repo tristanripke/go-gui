@@ -7,7 +7,85 @@ import (
 	"slices"
 
 	"github.com/go-gui-org/go-gui/gui"
+	"github.com/go-gui-org/go-gui/gui/internal/pathfill"
 )
+
+// svgTessScratch holds reusable per-call tessellation workspaces pooled
+// on Parser. Pooling the struct pointer directly avoids the boxing
+// allocation that sync.Pool.Put(&slice) incurred per call.
+type svgTessScratch struct {
+	animated      []vectorPath
+	segBuf        []pathSegment
+	ptBuf         []float32
+	polyArena     []float32
+	polys         [][]float32
+	fillScratch   pathfill.Scratch
+	strokeScratch []float32
+}
+
+const (
+	maxTessPolyArenaCap = 1 << 16
+	maxTessScratchSlice = 4096
+)
+
+func (p *Parser) getTessScratch() *svgTessScratch {
+	if v := p.tessScratchPool.Get(); v != nil {
+		return v.(*svgTessScratch)
+	}
+	return &svgTessScratch{}
+}
+
+func (p *Parser) putTessScratch(sc *svgTessScratch) {
+	if sc == nil {
+		return
+	}
+	clear(sc.animated[:cap(sc.animated)])
+	if cap(sc.animated) > maxAnimatedScratchCap {
+		sc.animated = nil
+	} else {
+		sc.animated = sc.animated[:0]
+	}
+	clear(sc.segBuf[:cap(sc.segBuf)])
+	if cap(sc.segBuf) > maxTessScratchSlice {
+		sc.segBuf = nil
+	} else {
+		sc.segBuf = sc.segBuf[:0]
+	}
+	if cap(sc.ptBuf) > maxTessPolyArenaCap {
+		sc.ptBuf = nil
+	} else {
+		sc.ptBuf = sc.ptBuf[:0]
+	}
+	if cap(sc.polyArena) > maxTessPolyArenaCap {
+		sc.polyArena = nil
+	} else {
+		sc.polyArena = sc.polyArena[:0]
+	}
+	clear(sc.polys[:cap(sc.polys)])
+	if cap(sc.polys) > maxTessScratchSlice {
+		sc.polys = nil
+	} else {
+		sc.polys = sc.polys[:0]
+	}
+	if cap(sc.strokeScratch) > maxTessPolyArenaCap {
+		sc.strokeScratch = nil
+	} else {
+		sc.strokeScratch = sc.strokeScratch[:0]
+	}
+	if cap(sc.fillScratch.Edges) > maxTessScratchSlice {
+		sc.fillScratch.Edges = nil
+	}
+	if cap(sc.fillScratch.Ys) > maxTessScratchSlice {
+		sc.fillScratch.Ys = nil
+	}
+	if cap(sc.fillScratch.Active) > maxTessScratchSlice {
+		sc.fillScratch.Active = nil
+	}
+	if cap(sc.fillScratch.Indices) > maxTessScratchSlice {
+		sc.fillScratch.Indices = nil
+	}
+	p.tessScratchPool.Put(sc)
+}
 
 // TessellateAnimated implements gui.AnimatedSvgParser. Returns fresh
 // triangles for every VectorPath flagged Animated at the given scale,
@@ -37,31 +115,27 @@ func (p *Parser) TessellateAnimated(
 		return nil
 	}
 	vg := entry.vg
-	totalCap := len(vg.Paths)
-	for i := range vg.FilteredGroups {
-		totalCap += len(vg.FilteredGroups[i].Paths)
-	}
-	animated := p.getAnimatedScratch(totalCap)
-	animated = collectAnimatedPaths(animated, vg.Paths, overrides)
+	sc := p.getTessScratch()
+	animated := sc.animated[:0]
+	animated = collectAnimatedPaths(animated, vg.Paths, overrides, sc)
 	for gi := range vg.FilteredGroups {
 		animated = collectAnimatedPaths(
-			animated, vg.FilteredGroups[gi].Paths, overrides)
+			animated, vg.FilteredGroups[gi].Paths, overrides, sc)
 	}
+	sc.animated = animated
 	if len(animated) == 0 {
-		p.putAnimatedScratch(animated)
+		p.putTessScratch(sc)
 		return nil
 	}
-	result := vg.tessellatePaths(animated, scale)
+	var dst []gui.TessellatedPath
+	if reuse != nil {
+		dst = reuse[:0]
+	}
+	result := vg.tessellatePathsInto(dst, animated, scale, sc)
 	if svgTrace {
 		traceAnimatedTriangles(vg, result, animated, overrides)
 	}
-	if reuse != nil && cap(reuse) >= len(result) {
-		reuse = reuse[:len(result)]
-		copy(reuse, result)
-		p.putAnimatedScratch(animated)
-		return reuse
-	}
-	p.putAnimatedScratch(animated)
+	p.putTessScratch(sc)
 	return result
 }
 
@@ -70,7 +144,8 @@ func (p *Parser) TessellateAnimated(
 // override. Inlined (rather than a closure) so the hot path does not
 // allocate a closure capturing the override map per call.
 func collectAnimatedPaths(dst []vectorPath, src []vectorPath,
-	overrides map[uint32]gui.SvgAnimAttrOverride) []vectorPath {
+	overrides map[uint32]gui.SvgAnimAttrOverride,
+	sc *svgTessScratch) []vectorPath {
 	for i := range src {
 		s := &src[i]
 		if !s.Animated || s.clipPathID != "" {
@@ -78,39 +153,11 @@ func collectAnimatedPaths(dst []vectorPath, src []vectorPath,
 		}
 		clone := *s
 		if ov, ok := overrides[s.PathID]; ok && ov.Mask != 0 {
-			applyOverridesToPath(&clone, ov)
+			applyOverridesToPathScratch(&clone, ov, sc)
 		}
 		dst = append(dst, clone)
 	}
 	return dst
-}
-
-func (p *Parser) getAnimatedScratch(minCap int) []vectorPath {
-	// Bound seed cap so hostile minCap cannot force a giant make().
-	// append grows past the cap naturally when real usage exceeds it.
-	if minCap < 0 {
-		minCap = 0
-	}
-	if minCap > maxAnimatedScratchCap {
-		minCap = maxAnimatedScratchCap
-	}
-	if v := p.animatedScratch.Get(); v != nil {
-		if buf, ok := v.(*[]vectorPath); ok && cap(*buf) >= minCap {
-			return (*buf)[:0]
-		}
-	}
-	return make([]vectorPath, 0, minCap)
-}
-
-func (p *Parser) putAnimatedScratch(buf []vectorPath) {
-	if cap(buf) == 0 || cap(buf) > maxAnimatedScratchCap {
-		return
-	}
-	for i := range buf {
-		buf[i] = vectorPath{}
-	}
-	buf = buf[:0]
-	p.animatedScratch.Put(&buf)
 }
 
 func traceOverride(p *vectorPath, ov gui.SvgAnimAttrOverride) {
@@ -193,11 +240,12 @@ func traceAnimatedTriangles(vg *vectorGraphic,
 }
 
 // applyOverridesToPath mutates p's primitive fields and segments to
-// reflect the live animation overrides. Only primitive paths react
-// to CX/CY/R/...; dash overrides apply regardless of kind since
-// stroke-dasharray/offset work on any path. AdditiveMask bits add
-// the override to the parsed base value; non-additive bits replace.
+// reflect the live animation overrides.
 func applyOverridesToPath(p *vectorPath, ov gui.SvgAnimAttrOverride) {
+	applyOverridesToPathScratch(p, ov, nil)
+}
+
+func applyOverridesToPathScratch(p *vectorPath, ov gui.SvgAnimAttrOverride, sc *svgTessScratch) {
 	if svgTrace {
 		traceOverride(p, ov)
 	}
@@ -221,7 +269,11 @@ func applyOverridesToPath(p *vectorPath, ov gui.SvgAnimAttrOverride) {
 		prim.CY = overrideScalar(prim.CY, ov.CY, &ov, gui.SvgAnimMaskCY)
 		prim.R = nonNegF32(overrideScalar(prim.R, ov.R, &ov,
 			gui.SvgAnimMaskR))
-		p.Segments = segmentsForEllipse(prim.CX, prim.CY, prim.R, prim.R)
+		if sc != nil {
+			p.Segments = appendSegmentsForEllipse(&sc.segBuf, &sc.ptBuf, prim.CX, prim.CY, prim.R, prim.R)
+		} else {
+			p.Segments = segmentsForEllipse(prim.CX, prim.CY, prim.R, prim.R)
+		}
 	case gui.SvgPrimEllipse:
 		prim.CX = overrideScalar(prim.CX, ov.CX, &ov, gui.SvgAnimMaskCX)
 		prim.CY = overrideScalar(prim.CY, ov.CY, &ov, gui.SvgAnimMaskCY)
@@ -229,7 +281,11 @@ func applyOverridesToPath(p *vectorPath, ov gui.SvgAnimAttrOverride) {
 			gui.SvgAnimMaskRX))
 		prim.RY = nonNegF32(overrideScalar(prim.RY, ov.RY, &ov,
 			gui.SvgAnimMaskRY))
-		p.Segments = segmentsForEllipse(prim.CX, prim.CY, prim.RX, prim.RY)
+		if sc != nil {
+			p.Segments = appendSegmentsForEllipse(&sc.segBuf, &sc.ptBuf, prim.CX, prim.CY, prim.RX, prim.RY)
+		} else {
+			p.Segments = segmentsForEllipse(prim.CX, prim.CY, prim.RX, prim.RY)
+		}
 	case gui.SvgPrimRect:
 		prim.X = overrideScalar(prim.X, ov.X, &ov, gui.SvgAnimMaskX)
 		prim.Y = overrideScalar(prim.Y, ov.Y, &ov, gui.SvgAnimMaskY)
@@ -241,12 +297,21 @@ func applyOverridesToPath(p *vectorPath, ov gui.SvgAnimAttrOverride) {
 			gui.SvgAnimMaskRX))
 		prim.RY = nonNegF32(overrideScalar(prim.RY, ov.RY, &ov,
 			gui.SvgAnimMaskRY))
-		p.Segments = segmentsForRect(prim.X, prim.Y, prim.W, prim.H,
-			prim.RX, prim.RY)
+		if sc != nil {
+			p.Segments = appendSegmentsForRect(&sc.segBuf, &sc.ptBuf, prim.X, prim.Y, prim.W, prim.H,
+				prim.RX, prim.RY)
+		} else {
+			p.Segments = segmentsForRect(prim.X, prim.Y, prim.W, prim.H,
+				prim.RX, prim.RY)
+		}
 	case gui.SvgPrimLine:
 		prim.X = overrideScalar(prim.X, ov.X, &ov, gui.SvgAnimMaskX)
 		prim.Y = overrideScalar(prim.Y, ov.Y, &ov, gui.SvgAnimMaskY)
-		p.Segments = segmentsForLine(prim.X, prim.Y, prim.X2, prim.Y2)
+		if sc != nil {
+			p.Segments = appendSegmentsForLine(&sc.segBuf, &sc.ptBuf, prim.X, prim.Y, prim.X2, prim.Y2)
+		} else {
+			p.Segments = segmentsForLine(prim.X, prim.Y, prim.X2, prim.Y2)
+		}
 	}
 	p.Primitive = prim
 }

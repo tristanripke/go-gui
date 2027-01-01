@@ -6,92 +6,6 @@ import (
 	"github.com/go-gui-org/go-gui/gui"
 )
 
-// parsePathWithStyle parses a <path> element with inherited style.
-func parsePathWithStyle(elem string, inherited computedStyle) (vectorPath, bool) {
-	path, ok := parsePathElement(elem)
-	if !ok {
-		return vectorPath{}, false
-	}
-	path.fillRule = resolveFillRule(elem, inherited)
-	applyComputedStyle(&path, inherited)
-	return path, true
-}
-
-func parseRectWithStyle(elem string, inherited computedStyle) (vectorPath, bool) {
-	path, ok := parseRectElementResolved(elem, inherited)
-	if !ok {
-		return vectorPath{}, false
-	}
-	path.fillRule = resolveFillRule(elem, inherited)
-	applyComputedStyle(&path, inherited)
-	return path, true
-}
-
-func parseCircleWithStyle(elem string, inherited computedStyle) (vectorPath, bool) {
-	path, ok := parseCircleElementResolved(elem, inherited)
-	if !ok {
-		return vectorPath{}, false
-	}
-	path.fillRule = resolveFillRule(elem, inherited)
-	applyComputedStyle(&path, inherited)
-	return path, true
-}
-
-func parseEllipseWithStyle(elem string, inherited computedStyle) (vectorPath, bool) {
-	path, ok := parseEllipseElementResolved(elem, inherited)
-	if !ok {
-		return vectorPath{}, false
-	}
-	path.fillRule = resolveFillRule(elem, inherited)
-	applyComputedStyle(&path, inherited)
-	return path, true
-}
-
-func parsePolygonWithStyle(elem string, inherited computedStyle, closed bool) (vectorPath, bool) {
-	path, ok := parsePolygonElement(elem, closed)
-	if !ok {
-		return vectorPath{}, false
-	}
-	path.fillRule = resolveFillRule(elem, inherited)
-	applyComputedStyle(&path, inherited)
-	return path, true
-}
-
-func parseLineWithStyle(elem string, inherited computedStyle) (vectorPath, bool) {
-	path, ok := parseLineElementResolved(elem, inherited)
-	if !ok {
-		return vectorPath{}, false
-	}
-	path.fillRule = resolveFillRule(elem, inherited)
-	applyComputedStyle(&path, inherited)
-	return path, true
-}
-
-// geomFloat returns the effective value of an optional geometry
-// property: the cascade-resolved CSS value when the cascade wrote
-// the property, else the presentation attribute (or fallback).
-func geomFloat(set bool, v float32, elem, name string, fallback float32) float32 {
-	if set {
-		return v
-	}
-	return attrFloat(elem, name, fallback)
-}
-
-// geomRequired returns the effective value of a required geometry
-// property (r, width, height): the cascade-resolved CSS value when
-// set, else the presentation attribute. ok is false when neither
-// provides one, which disables rendering.
-func geomRequired(set bool, v float32, elem, name string) (float32, bool) {
-	if set {
-		return v, true
-	}
-	s, ok := findAttr(elem, name)
-	if !ok {
-		return 0, false
-	}
-	return parseF32(s), true
-}
-
 // parsePathElement parses a <path> element.
 func parsePathElement(elem string) (vectorPath, bool) {
 	d, ok := findAttr(elem, "d")
@@ -129,6 +43,27 @@ func parsePathElement(elem string) (vectorPath, bool) {
 	return path, true
 }
 
+// rectSegPack bundles a non-rounded rect's segments and coordinates
+// into one heap allocation.
+type rectSegPack struct {
+	segs [5]pathSegment
+	pts  [8]float32
+}
+
+// ellipseSegPack bundles an ellipse's 4-cubic segments and coordinates
+// into one heap allocation.
+type ellipseSegPack struct {
+	segs [6]pathSegment
+	pts  [26]float32
+}
+
+// lineSegPack bundles a line's 2 segments and coordinates into one
+// heap allocation.
+type lineSegPack struct {
+	segs [2]pathSegment
+	pts  [4]float32
+}
+
 // segmentsForRect returns path segments for a <rect> primitive with
 // the given attributes. Shared between parse time and animated
 // re-tessellation.
@@ -140,13 +75,17 @@ func segmentsForRect(x, y, rw, rh, rx, ry float32) []pathSegment {
 		ry = rx
 	}
 	if rx == 0 && ry == 0 {
-		return []pathSegment{
-			{cmdMoveTo, []float32{x, y}},
-			{cmdLineTo, []float32{x + rw, y}},
-			{cmdLineTo, []float32{x + rw, y + rh}},
-			{cmdLineTo, []float32{x, y + rh}},
+		p := rectSegPack{
+			pts: [8]float32{x, y, x + rw, y, x + rw, y + rh, x, y + rh},
+		}
+		p.segs = [5]pathSegment{
+			{cmdMoveTo, p.pts[0:2:2]},
+			{cmdLineTo, p.pts[2:4:4]},
+			{cmdLineTo, p.pts[4:6:6]},
+			{cmdLineTo, p.pts[6:8:8]},
 			{cmdClose, nil},
 		}
+		return p.segs[:]
 	}
 	if rx > rw/2 {
 		rx = rw / 2
@@ -168,28 +107,116 @@ func segmentsForRect(x, y, rw, rh, rx, ry float32) []pathSegment {
 	return segments
 }
 
+// appendSegmentsForRect appends rect segments into scratch buffers so
+// animated overrides avoid per-frame allocations.
+func appendSegmentsForRect(
+	segBuf *[]pathSegment, ptBuf *[]float32,
+	x, y, rw, rh, rx, ry float32,
+) []pathSegment {
+	if rx == 0 && ry > 0 {
+		rx = ry
+	}
+	if ry == 0 && rx > 0 {
+		ry = rx
+	}
+	if rx != 0 || ry != 0 {
+		return segmentsForRect(x, y, rw, rh, rx, ry)
+	}
+	p0 := len(*ptBuf)
+	*ptBuf = append(*ptBuf, x, y, x+rw, y, x+rw, y+rh, x, y+rh)
+	pts := *ptBuf
+	s0 := len(*segBuf)
+	*segBuf = append(*segBuf,
+		pathSegment{cmdMoveTo, pts[p0 : p0+2 : p0+2]},
+		pathSegment{cmdLineTo, pts[p0+2 : p0+4 : p0+4]},
+		pathSegment{cmdLineTo, pts[p0+4 : p0+6 : p0+6]},
+		pathSegment{cmdLineTo, pts[p0+6 : p0+8 : p0+8]},
+		pathSegment{cmdClose, nil},
+	)
+	return (*segBuf)[s0:len(*segBuf):len(*segBuf)]
+}
+
 // segmentsForEllipse returns path segments for a <circle> or
 // <ellipse> primitive. A circle passes r for both rx and ry.
 func segmentsForEllipse(cx, cy, rx, ry float32) []pathSegment {
 	const k = float32(0.5522847498)
 	kx := rx * k
 	ky := ry * k
-	return []pathSegment{
-		{cmdMoveTo, []float32{cx, cy - ry}},
-		{cmdCubicTo, []float32{cx + kx, cy - ry, cx + rx, cy - ky, cx + rx, cy}},
-		{cmdCubicTo, []float32{cx + rx, cy + ky, cx + kx, cy + ry, cx, cy + ry}},
-		{cmdCubicTo, []float32{cx - kx, cy + ry, cx - rx, cy + ky, cx - rx, cy}},
-		{cmdCubicTo, []float32{cx - rx, cy - ky, cx - kx, cy - ry, cx, cy - ry}},
+	p := ellipseSegPack{
+		pts: [26]float32{
+			cx, cy - ry,
+			cx + kx, cy - ry, cx + rx, cy - ky, cx + rx, cy,
+			cx + rx, cy + ky, cx + kx, cy + ry, cx, cy + ry,
+			cx - kx, cy + ry, cx - rx, cy + ky, cx - rx, cy,
+			cx - rx, cy - ky, cx - kx, cy - ry, cx, cy - ry,
+		},
+	}
+	p.segs = [6]pathSegment{
+		{cmdMoveTo, p.pts[0:2:2]},
+		{cmdCubicTo, p.pts[2:8:8]},
+		{cmdCubicTo, p.pts[8:14:14]},
+		{cmdCubicTo, p.pts[14:20:20]},
+		{cmdCubicTo, p.pts[20:26:26]},
 		{cmdClose, nil},
 	}
+	return p.segs[:]
+}
+
+// appendSegmentsForEllipse appends ellipse segments into scratch buffers.
+func appendSegmentsForEllipse(
+	segBuf *[]pathSegment, ptBuf *[]float32,
+	cx, cy, rx, ry float32,
+) []pathSegment {
+	const k = float32(0.5522847498)
+	kx := rx * k
+	ky := ry * k
+	p0 := len(*ptBuf)
+	*ptBuf = append(*ptBuf,
+		cx, cy-ry,
+		cx+kx, cy-ry, cx+rx, cy-ky, cx+rx, cy,
+		cx+rx, cy+ky, cx+kx, cy+ry, cx, cy+ry,
+		cx-kx, cy+ry, cx-rx, cy+ky, cx-rx, cy,
+		cx-rx, cy-ky, cx-kx, cy-ry, cx, cy-ry,
+	)
+	pts := *ptBuf
+	s0 := len(*segBuf)
+	*segBuf = append(*segBuf,
+		pathSegment{cmdMoveTo, pts[p0 : p0+2 : p0+2]},
+		pathSegment{cmdCubicTo, pts[p0+2 : p0+8 : p0+8]},
+		pathSegment{cmdCubicTo, pts[p0+8 : p0+14 : p0+14]},
+		pathSegment{cmdCubicTo, pts[p0+14 : p0+20 : p0+20]},
+		pathSegment{cmdCubicTo, pts[p0+20 : p0+26 : p0+26]},
+		pathSegment{cmdClose, nil},
+	)
+	return (*segBuf)[s0:len(*segBuf):len(*segBuf)]
 }
 
 // segmentsForLine returns path segments for a <line> primitive.
 func segmentsForLine(x1, y1, x2, y2 float32) []pathSegment {
-	return []pathSegment{
-		{cmdMoveTo, []float32{x1, y1}},
-		{cmdLineTo, []float32{x2, y2}},
+	p := lineSegPack{
+		pts: [4]float32{x1, y1, x2, y2},
 	}
+	p.segs = [2]pathSegment{
+		{cmdMoveTo, p.pts[0:2:2]},
+		{cmdLineTo, p.pts[2:4:4]},
+	}
+	return p.segs[:]
+}
+
+// appendSegmentsForLine appends line segments into scratch buffers.
+func appendSegmentsForLine(
+	segBuf *[]pathSegment, ptBuf *[]float32,
+	x1, y1, x2, y2 float32,
+) []pathSegment {
+	p0 := len(*ptBuf)
+	*ptBuf = append(*ptBuf, x1, y1, x2, y2)
+	pts := *ptBuf
+	s0 := len(*segBuf)
+	*segBuf = append(*segBuf,
+		pathSegment{cmdMoveTo, pts[p0 : p0+2 : p0+2]},
+		pathSegment{cmdLineTo, pts[p0+2 : p0+4 : p0+4]},
+	)
+	return (*segBuf)[s0:len(*segBuf):len(*segBuf)]
 }
 
 // parseRectElement converts <rect> to path.
@@ -219,30 +246,6 @@ func parseRectElement(elem string) (vectorPath, bool) {
 	// both zero draws square corners.
 	rx = max(rx, 0)
 	ry = max(ry, 0)
-	return rectPath(elem, x, y, rw, rh, rx, ry), true
-}
-
-// parseRectElementResolved converts <rect> to path using
-// cascade-resolved geometry: author CSS rules and inline style (with
-// var()/calc() already substituted) override the presentation
-// attributes per SVG2.
-func parseRectElementResolved(elem string, gs computedStyle) (vectorPath, bool) {
-	x := geomFloat(gs.geomXSet, gs.geomX, elem, "x", 0)
-	y := geomFloat(gs.geomYSet, gs.geomY, elem, "y", 0)
-	rw, wok := geomRequired(gs.geomWSet, gs.geomW, elem, "width")
-	rh, hok := geomRequired(gs.geomHSet, gs.geomH, elem, "height")
-	if !wok || !hok {
-		return vectorPath{}, false
-	}
-	// A negative size is an error that disables rendering. Zero is
-	// degenerate but preserved: the tessellator drops it when static
-	// and keeps it as an animated placeholder when an <animate>
-	// child drives the size (phase 8).
-	if rw < 0 || rh < 0 {
-		return vectorPath{}, false
-	}
-	rx := max(geomFloat(gs.geomRXSet, gs.geomRX, elem, "rx", 0), 0)
-	ry := max(geomFloat(gs.geomRYSet, gs.geomRY, elem, "ry", 0), 0)
 	return rectPath(elem, x, y, rw, rh, rx, ry), true
 }
 
@@ -301,25 +304,6 @@ func parseCircleElement(elem string) (vectorPath, bool) {
 	return circlePath(elem, cx, cy, r), true
 }
 
-// parseCircleElementResolved converts <circle> to path using
-// cascade-resolved geometry: author CSS rules and inline style (with
-// var()/calc() already substituted) override the presentation
-// attributes per SVG2.
-func parseCircleElementResolved(elem string, gs computedStyle) (vectorPath, bool) {
-	cx := geomFloat(gs.geomCXSet, gs.geomCX, elem, "cx", 0)
-	cy := geomFloat(gs.geomCYSet, gs.geomCY, elem, "cy", 0)
-	r, rok := geomRequired(gs.geomRSet, gs.geomR, elem, "r")
-	if !rok {
-		return vectorPath{}, false
-	}
-	// A negative radius is an error that disables rendering. Zero is
-	// degenerate but preserved for the animated placeholder path.
-	if r < 0 {
-		return vectorPath{}, false
-	}
-	return circlePath(elem, cx, cy, r), true
-}
-
 // circlePath builds the vectorPath for resolved circle geometry.
 func circlePath(elem string, cx, cy, r float32) vectorPath {
 	fill, _ := findAttrOrStyle(elem, "fill")
@@ -345,42 +329,6 @@ func parseEllipseElement(elem string) (vectorPath, bool) {
 	// placeholder path.
 	rx, rxok := attrRadius(elem, "rx")
 	ry, ryok := attrRadius(elem, "ry")
-	if !rxok && !ryok {
-		return vectorPath{}, false
-	}
-	if !rxok {
-		rx = ry
-	}
-	if !ryok {
-		ry = rx
-	}
-	return ellipsePath(elem, cx, cy, rx, ry), true
-}
-
-// parseEllipseElementResolved converts <ellipse> to path using
-// cascade-resolved geometry: author CSS rules and inline style (with
-// var()/calc() already substituted) override the presentation
-// attributes per SVG2. A negative CSS radius reads as auto, matching
-// the presentation-attribute rule.
-func parseEllipseElementResolved(elem string, gs computedStyle) (vectorPath, bool) {
-	cx := geomFloat(gs.geomCXSet, gs.geomCX, elem, "cx", 0)
-	cy := geomFloat(gs.geomCYSet, gs.geomCY, elem, "cy", 0)
-	rx, rxok := attrRadius(elem, "rx")
-	if gs.geomRXSet {
-		if gs.geomRX < 0 {
-			rxok = false
-		} else {
-			rx, rxok = gs.geomRX, true
-		}
-	}
-	ry, ryok := attrRadius(elem, "ry")
-	if gs.geomRYSet {
-		if gs.geomRY < 0 {
-			ryok = false
-		} else {
-			ry, ryok = gs.geomRY, true
-		}
-	}
 	if !rxok && !ryok {
 		return vectorPath{}, false
 	}
@@ -482,23 +430,6 @@ func parseLineElement(elem string) (vectorPath, bool) {
 	y1 := attrFloat(elem, "y1", 0)
 	x2 := attrFloat(elem, "x2", 0)
 	y2 := attrFloat(elem, "y2", 0)
-
-	if x1 == x2 && y1 == y2 {
-		return vectorPath{}, false
-	}
-
-	return linePath(elem, x1, y1, x2, y2), true
-}
-
-// parseLineElementResolved converts <line> to path using
-// cascade-resolved geometry: author CSS rules and inline style (with
-// var()/calc() already substituted) override the presentation
-// attributes per SVG2.
-func parseLineElementResolved(elem string, gs computedStyle) (vectorPath, bool) {
-	x1 := geomFloat(gs.geomX1Set, gs.geomX1, elem, "x1", 0)
-	y1 := geomFloat(gs.geomY1Set, gs.geomY1, elem, "y1", 0)
-	x2 := geomFloat(gs.geomX2Set, gs.geomX2, elem, "x2", 0)
-	y2 := geomFloat(gs.geomY2Set, gs.geomY2, elem, "y2", 0)
 
 	if x1 == x2 && y1 == y2 {
 		return vectorPath{}, false

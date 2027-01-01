@@ -59,51 +59,37 @@ func TestParseKeySplinesIfSpline_AcceptsInRange(t *testing.T) {
 
 func TestPutAnimatedScratch_RejectsOversizeBuffer(t *testing.T) {
 	p := New()
-	huge := make([]vectorPath, 0, maxAnimatedScratchCap+1)
-	p.putAnimatedScratch(huge)
+	sc := &svgTessScratch{
+		animated: make([]vectorPath, 0, maxAnimatedScratchCap+1),
+	}
+	p.putTessScratch(sc)
 	// Drain the pool a few times — sync.Pool may return nil
 	// legitimately, but must never surface the oversize buffer.
 	for range 4 {
-		v := p.animatedScratch.Get()
+		v := p.tessScratchPool.Get()
 		if v == nil {
 			continue
 		}
-		buf, ok := v.(*[]vectorPath)
-		if ok && cap(*buf) > maxAnimatedScratchCap {
+		got, ok := v.(*svgTessScratch)
+		if ok && cap(got.animated) > maxAnimatedScratchCap {
 			t.Fatalf("oversize buffer (cap=%d) parked in pool",
-				cap(*buf))
+				cap(got.animated))
 		}
-	}
-}
-
-func TestGetAnimatedScratch_CapsHugeMinCap(t *testing.T) {
-	p := New()
-	got := p.getAnimatedScratch(maxAnimatedScratchCap * 4)
-	if cap(got) > maxAnimatedScratchCap {
-		t.Fatalf("cap=%d, want <= %d",
-			cap(got), maxAnimatedScratchCap)
-	}
-}
-
-func TestGetAnimatedScratch_NegativeMinCapZeroed(t *testing.T) {
-	p := New()
-	got := p.getAnimatedScratch(-1)
-	if cap(got) != 0 {
-		t.Fatalf("cap=%d, want 0", cap(got))
-	}
-	if len(got) != 0 {
-		t.Fatalf("len=%d, want 0", len(got))
 	}
 }
 
 func TestPutAnimatedScratch_RetainsModestBuffer(t *testing.T) {
 	p := New()
-	buf := make([]vectorPath, 0, 8)
-	p.putAnimatedScratch(buf)
-	got := p.getAnimatedScratch(8)
-	if cap(got) < 8 {
-		t.Fatalf("getAnimatedScratch returned cap=%d, want >=8",
-			cap(got))
+	sc := &svgTessScratch{
+		animated: make([]vectorPath, 0, 8),
+	}
+	p.putTessScratch(sc)
+	got := p.getTessScratch()
+	if got == nil {
+		t.Fatal("getTessScratch returned nil")
+	}
+	if cap(got.animated) > maxAnimatedScratchCap {
+		t.Fatalf("getTessScratch cap=%d exceeds max", cap(got.animated))
 	}
 }
 
@@ -123,5 +109,30 @@ func TestParseAnimateDashArrayElement_UpperBoundFrames(t *testing.T) {
 	}
 	if a.Kind != gui.SvgAnimDashArray {
 		t.Fatalf("kind=%d", a.Kind)
+	}
+}
+
+func TestPutTessScratch_ClearsFullPolysCapAndDropsHugeArena(t *testing.T) {
+	p := New()
+	hugeArena := make([]float32, maxTessPolyArenaCap+1)
+	polys := make([][]float32, 4, 8)
+	for i := range polys {
+		polys[i] = hugeArena[i : i+2 : i+2]
+	}
+	// Simulate a shorter subsequent path leaving stale slice headers in polys[len:cap].
+	polys = polys[:1]
+	sc := &svgTessScratch{
+		polyArena: hugeArena,
+		polys:     polys,
+	}
+	p.putTessScratch(sc)
+	if sc.polyArena != nil {
+		t.Fatalf("oversized polyArena was retained (cap=%d)", cap(sc.polyArena))
+	}
+	full := sc.polys[:cap(sc.polys)]
+	for i, s := range full {
+		if s != nil {
+			t.Fatalf("sc.polys[%d] retained non-nil slice header after putTessScratch", i)
+		}
 	}
 }

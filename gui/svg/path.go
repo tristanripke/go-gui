@@ -628,6 +628,9 @@ func isNumberToken(s string) bool {
 // tolerant geometry paths; SMIL endpoints use parseFloatStrict so a
 // bogus 0 cannot synthesize a real animation endpoint.
 func parseF32(s string) float32 {
+	if v, ok := parseFastSimpleFloat(s); ok {
+		return v
+	}
 	v, _ := strconv.ParseFloat(s, 32)
 	if math.IsNaN(v) || math.IsInf(v, 0) {
 		return 0
@@ -635,14 +638,118 @@ func parseF32(s string) float32 {
 	return float32(v)
 }
 
-// parseNumberList parses a space/comma separated list of numbers.
-func parseNumberList(s string) []float32 {
-	tokens := tokenizePath(s)
-	numbers := make([]float32, 0, len(tokens))
-	for _, t := range tokens {
-		if isNumberToken(t) {
-			numbers = append(numbers, parseF32(t))
+// parseFastSimpleFloat parses common SVG decimal numbers (optional sign,
+// up to 9 digits total, optional decimal point, no exponent) without
+// strconv overhead. Returns ok=false for exponents, long mantissas, or
+// malformed inputs so callers fall back to strconv.ParseFloat.
+func parseFastSimpleFloat(s string) (float32, bool) {
+	n := len(s)
+	if n == 0 || n > 12 {
+		return 0, false
+	}
+	i := 0
+	neg := false
+	switch s[0] {
+	case '-':
+		neg = true
+		i = 1
+	case '+':
+		i = 1
+	}
+	if i >= n {
+		return 0, false
+	}
+	var mant uint64
+	digits := 0
+	fracDigits := 0
+	seenDot := false
+	for ; i < n; i++ {
+		c := s[i]
+		if c >= '0' && c <= '9' {
+			digits++
+			if digits > 9 {
+				return 0, false
+			}
+			mant = mant*10 + uint64(c-'0')
+			if seenDot {
+				fracDigits++
+			}
+		} else if c == '.' && !seenDot {
+			seenDot = true
+		} else {
+			return 0, false
 		}
 	}
-	return numbers
+	if digits == 0 {
+		return 0, false
+	}
+	var f float64
+	if fracDigits == 0 {
+		f = float64(mant)
+	} else {
+		f = float64(mant) * fastPow10Neg[fracDigits]
+	}
+	if neg {
+		f = -f
+	}
+	return float32(f), true
+}
+
+var fastPow10Neg = [10]float64{
+	1, 1e-1, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-7, 1e-8, 1e-9,
+}
+
+// appendNumberList scans space/comma/sign-delimited numbers directly
+// from s into dst without allocating an intermediate token slice.
+func appendNumberList(dst []float32, s string) []float32 {
+	n := len(s)
+	i := 0
+	for i < n && len(dst) < maxPathSegments {
+		c := s[i]
+		if c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == ',' {
+			i++
+			continue
+		}
+		if (c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.' {
+			start := i
+			hasDot := c == '.'
+			last := c
+			i++
+			for i < n {
+				ch := s[i]
+				if (ch >= '0' && ch <= '9') || ch == 'e' || ch == 'E' {
+					last = ch
+					i++
+					continue
+				}
+				if ch == '.' {
+					if hasDot {
+						break
+					}
+					hasDot = true
+					last = ch
+					i++
+					continue
+				}
+				if ch == '-' || ch == '+' {
+					if last == 'e' || last == 'E' {
+						last = ch
+						i++
+						continue
+					}
+					break
+				}
+				break
+			}
+			dst = append(dst, parseF32(s[start:i]))
+			continue
+		}
+		i++
+	}
+	return dst
+}
+
+// parseNumberList parses a space/comma separated list of numbers.
+func parseNumberList(s string) []float32 {
+	return appendNumberList(nil, s)
 }

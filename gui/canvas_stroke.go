@@ -104,7 +104,14 @@ func AppendStrokeTris(dst *[]float32, points []float32, halfW float32,
 	}
 
 	// Unit normals per segment, left of the direction of travel.
+	segCount := pointCount - 1
+	if isClosed {
+		segCount = pointCount
+	}
 	normals := scratch[:0]
+	if cap(normals) < segCount*2 {
+		normals = make([]float32, 0, segCount*2)
+	}
 	for i := 0; i < pointCount-1; i++ {
 		dx := points[(i+1)*2] - points[i*2]
 		dy := points[(i+1)*2+1] - points[i*2+1]
@@ -129,10 +136,6 @@ func AppendStrokeTris(dst *[]float32, points []float32, halfW float32,
 	// One quad per segment. A closed path emits the extra segment
 	// that wraps the last point back to the first, or the stroke
 	// leaves a visible gap there.
-	segCount := pointCount - 1
-	if isClosed {
-		segCount = pointCount
-	}
 	for i := 0; i < segCount; i++ {
 		i0 := i
 		i1 := i + 1

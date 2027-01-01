@@ -145,23 +145,28 @@ func parsePairedFromToBy(elem string) ([]float32, bool, bool) {
 // Returns an interleaved flat slice of 2 floats per entry. Caps
 // keyframe count at maxKeyframes.
 func parsePairedValues(s string) []float32 {
-	parts := strings.Split(s, ";")
-	if len(parts) > maxKeyframes {
-		parts = parts[:maxKeyframes]
-	}
-	out := make([]float32, 0, 2*len(parts))
-	for _, p := range parts {
+	out := make([]float32, 0, min(strings.Count(s, ";")+1, maxKeyframes)*2)
+	count := 0
+	for len(s) > 0 && count < maxKeyframes {
+		var p string
+		if idx := strings.IndexByte(s, ';'); idx >= 0 {
+			p, s = s[:idx], s[idx+1:]
+		} else {
+			p, s = s, ""
+		}
 		p = strings.TrimSpace(p)
 		if p == "" {
 			continue
 		}
-		nums := parseSpaceFloats(p)
-		if len(nums) == 0 {
+		count++
+		var nums [2]float32
+		n := scanSpaceFloatsBuf(p, nums[:])
+		if n == 0 {
 			return nil
 		}
 		x := nums[0]
 		y := nums[0]
-		if len(nums) >= 2 {
+		if n >= 2 {
 			y = nums[1]
 		}
 		out = append(out, x, y)
@@ -175,24 +180,29 @@ func parsePairedValues(s string) []float32 {
 // Center must stay constant across keyframes; mismatches are
 // accepted but only the first is honored (rare in practice).
 func parseRotateValues(s string) ([]float32, float32, float32, bool) {
-	parts := strings.Split(s, ";")
-	if len(parts) > maxKeyframes {
-		parts = parts[:maxKeyframes]
-	}
-	angles := make([]float32, 0, len(parts))
+	angles := make([]float32, 0, min(strings.Count(s, ";")+1, maxKeyframes))
 	var cx, cy float32
 	first := true
-	for _, p := range parts {
+	count := 0
+	for len(s) > 0 && count < maxKeyframes {
+		var p string
+		if idx := strings.IndexByte(s, ';'); idx >= 0 {
+			p, s = s[:idx], s[idx+1:]
+		} else {
+			p, s = s, ""
+		}
 		p = strings.TrimSpace(p)
 		if p == "" {
 			continue
 		}
-		trip := parseSpaceFloats(p)
-		if len(trip) == 0 {
+		count++
+		var trip [3]float32
+		n := scanSpaceFloatsBuf(p, trip[:])
+		if n == 0 {
 			return nil, 0, 0, false
 		}
 		angles = append(angles, trip[0])
-		if first && len(trip) >= 3 {
+		if first && n >= 3 {
 			cx = trip[1]
 			cy = trip[2]
 		}
@@ -202,6 +212,27 @@ func parseRotateValues(s string) ([]float32, float32, float32, bool) {
 		return nil, 0, 0, false
 	}
 	return angles, cx, cy, true
+}
+
+// scanSpaceFloatsBuf parses up to len(dst) space-separated float32
+// values into dst without allocating.
+func scanSpaceFloatsBuf(s string, dst []float32) int {
+	n := 0
+	for i := 0; i < len(s) && n < len(dst); {
+		for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
+			i++
+		}
+		if i >= len(s) {
+			break
+		}
+		start := i
+		for i < len(s) && s[i] != ' ' && s[i] != '\t' && s[i] != '\n' && s[i] != '\r' {
+			i++
+		}
+		dst[n] = parseF32(s[start:i])
+		n++
+	}
+	return n
 }
 
 // parseFreeze reports whether the animation has fill="freeze".

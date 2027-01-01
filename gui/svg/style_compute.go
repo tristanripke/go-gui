@@ -143,6 +143,152 @@ func computeStyle(
 			})
 		}
 	}
+	return finishComputeStyle(out, parent, state, decls)
+}
+
+// computeStyleNode is the xmlNode-native fast path of computeStyle.
+// Iterates n.Attrs directly (typically 2-5 attributes) instead of
+// scanning a reconstructed OpenTag string 34 times.
+func computeStyleNode(
+	n *xmlNode,
+	parent computedStyle,
+	state *parseState,
+	info css.ElementInfo,
+	ancestors []css.ElementInfo,
+	siblings []css.ElementInfo,
+) computedStyle {
+	out := parent
+	out.vars = parent.vars
+	out.Opacity = 1
+	out.FillOpacity = parent.FillOpacity
+	out.StrokeOpacity = parent.StrokeOpacity
+	out.animation = cssAnimSpec{}
+	out.transformOrigin = ""
+	out.Display = displayInline
+	out.geomCX, out.geomCY, out.geomR = 0, 0, 0
+	out.geomRX, out.geomRY = 0, 0
+	out.geomX, out.geomY, out.geomW, out.geomH = 0, 0, 0, 0
+	out.geomX1, out.geomY1, out.geomX2, out.geomY2 = 0, 0, 0, 0
+	out.geomCXSet, out.geomCYSet, out.geomRSet = false, false, false
+	out.geomRXSet, out.geomRYSet = false, false
+	out.geomXSet, out.geomYSet = false, false
+	out.geomWSet, out.geomHSet = false, false
+	out.geomX1Set, out.geomY1Set = false, false
+	out.geomX2Set, out.geomY2Set = false, false
+	out.clipPathID = parent.clipPathID
+	out.FilterID = parent.FilterID
+	out.FilterGroupKey = parent.FilterGroupKey
+	out.authoredClipPath = false
+	out.GroupID = parent.GroupID
+
+	hasRules := state != nil && len(state.cssRules) > 0
+	var styleAttr string
+	hasStyle := false
+	needsCascade := hasRules || len(parent.vars) > 0
+	var declBuf [12]css.MatchedDecl
+	decls := declBuf[:0]
+
+	for _, a := range n.Attrs {
+		if a.Value == "" {
+			continue
+		}
+		switch a.Name {
+		case "transform":
+			out.Transform = matrixMultiply(parent.Transform, parseTransform(a.Value))
+		case "id":
+			out.GroupID = a.Value
+		case "style":
+			styleAttr = a.Value
+			hasStyle = true
+			needsCascade = true
+		default:
+			if isPresAttrCascade(a.Name) {
+				if !needsCascade && (strings.Contains(a.Value, "var(") || strings.Contains(a.Value, "calc(")) {
+					needsCascade = true
+				}
+				decls = append(decls, css.MatchedDecl{
+					Decl:   css.Decl{Name: a.Name, Value: a.Value},
+					Origin: css.OriginPresAttr,
+				})
+			}
+		}
+	}
+
+	if !needsCascade {
+		if len(decls) == 0 {
+			out.Opacity = parent.Opacity
+			return out
+		}
+		var authoredFilter bool
+		for _, d := range decls {
+			v := d.Value
+			if applyCSSAnimProp(d.Name, v, &out.animation) {
+				continue
+			}
+			switch d.Name {
+			case "clip-path":
+				if isValidClipOrFilterValue(v) {
+					out.authoredClipPath = true
+				}
+			case "filter":
+				if isValidClipOrFilterValue(v) {
+					authoredFilter = true
+				}
+			}
+			applyCSSProp(d.Name, v, &out)
+		}
+		out.Opacity = parent.Opacity * out.Opacity
+		if authoredFilter {
+			if out.FilterID != "" {
+				state.nextFilterGroup++
+				out.FilterGroupKey = state.nextFilterGroup
+			} else {
+				out.FilterGroupKey = 0
+			}
+		}
+		return out
+	}
+
+	if hasRules {
+		decls = append(decls,
+			css.Match(state.cssRules, info, ancestors, siblings)...)
+	}
+	if hasStyle {
+		for _, d := range parseInlineStyle(styleAttr) {
+			decls = append(decls, css.MatchedDecl{
+				Decl:   d,
+				Origin: css.OriginInline,
+			})
+		}
+	}
+	return finishComputeStyle(out, parent, state, decls)
+}
+
+func isPresAttrCascade(name string) bool {
+	switch name {
+	case "fill", "stroke",
+		"stroke-width", "stroke-linecap", "stroke-linejoin",
+		"stroke-dasharray", "stroke-dashoffset",
+		"opacity", "fill-opacity", "stroke-opacity",
+		"fill-rule",
+		"font-family", "font-size", "font-weight", "font-style",
+		"text-anchor",
+		"transform-origin",
+		"display", "visibility",
+		"clip-path", "filter",
+		"cx", "cy", "r", "rx", "ry",
+		"x", "y", "width", "height",
+		"x1", "y1", "x2", "y2":
+		return true
+	}
+	return false
+}
+
+func finishComputeStyle(
+	out, parent computedStyle,
+	state *parseState,
+	decls []css.MatchedDecl,
+) computedStyle {
 	if len(decls) == 0 {
 		out.Opacity = parent.Opacity
 		return out
@@ -230,6 +376,22 @@ func collectVars(decls []css.MatchedDecl,
 // attribute map (nil to disable attribute-selector matching for
 // this element). The map is aliased, not copied: callers must treat
 // it as read-only — `matchAttr` honors that contract today.
+func makeElementInfoNode(
+	n *xmlNode, index int, isRoot bool, needAttrMap bool,
+) css.ElementInfo {
+	info := css.ElementInfo{Tag: n.Name, Index: index, IsRoot: isRoot}
+	if id, ok := n.attr("id"); ok {
+		info.ID = id
+	}
+	if cls, ok := n.attr("class"); ok {
+		info.Classes = splitClassAttr(cls)
+	}
+	if needAttrMap {
+		info.Attrs = n.ensureAttrMap()
+	}
+	return info
+}
+
 func makeElementInfo(
 	tag, openTag string, index int, isRoot bool,
 	attrs map[string]string,

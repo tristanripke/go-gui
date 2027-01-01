@@ -416,3 +416,16 @@ func TestFlattenDefsPathArcPlainThenFloatFlag(t *testing.T) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
+
+func TestDefsPathScannerUTF8NonASCII(t *testing.T) {
+	// Include multi-byte UTF-8 sequences whose continuation bytes are 0xA0 / 0x85
+	// ('à' = 0xC3 0xA0, 'Ņ' = 0xC5 0x85, NBSP = 0xC2 0xA0) plus ASCII separators.
+	if isSvgSepByte(0xA0) || isSvgSepByte(0x85) {
+		t.Fatal("isSvgSepByte must not classify high UTF-8 continuation bytes as separators")
+	}
+	got := flattenDefsPath("M0\u00a00àL10Ņ20", 1)
+	want := []float32{0, 0, 10, 20}
+	if !slices.Equal(got, want) {
+		t.Fatalf("flattenDefsPath with multi-byte UTF-8 = %v, want %v", got, want)
+	}
+}

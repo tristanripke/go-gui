@@ -27,15 +27,23 @@ func parseBeginSpecs(elem string) []beginSpec {
 	if !ok || s == "" {
 		return nil
 	}
+	return parseBeginSpecsStr(s)
+}
+
+func parseBeginSpecsStr(s string) []beginSpec {
 	if !strings.Contains(s, ".begin") && !strings.Contains(s, ".end") {
 		return nil
 	}
-	parts := strings.Split(s, ";")
-	if len(parts) > maxKeyframes {
-		parts = parts[:maxKeyframes]
-	}
-	out := make([]beginSpec, 0, len(parts))
-	for _, p := range parts {
+	out := make([]beginSpec, 0, min(strings.Count(s, ";")+1, maxKeyframes))
+	count := 0
+	for len(s) > 0 && count < maxKeyframes {
+		var p string
+		if idx := strings.IndexByte(s, ';'); idx >= 0 {
+			p, s = s[:idx], s[idx+1:]
+		} else {
+			p, s = s, ""
+		}
+		count++
 		p = strings.TrimSpace(p)
 		if p == "" {
 			continue

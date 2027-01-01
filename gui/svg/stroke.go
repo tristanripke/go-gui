@@ -13,18 +13,25 @@ import (
 
 // tessellateStroke converts polylines to stroke triangles.
 func tessellateStroke(polylines [][]float32, width float32, lineCap gui.SvgStrokeCap, join gui.SvgStrokeJoin) []float32 {
+	out, _ := tessellateStrokeWithScratch(polylines, width, lineCap, join, nil)
+	return out
+}
+
+func tessellateStrokeWithScratch(
+	polylines [][]float32, width float32, lineCap gui.SvgStrokeCap, join gui.SvgStrokeJoin,
+	scratch []float32,
+) ([]float32, []float32) {
 	result := make([]float32, 0, estimateStrokeResultCap(polylines, lineCap, join))
 	halfW := width / 2
 	capStyle := strokeCapFromSvg(lineCap)
 	joinStyle := strokeJoinFromSvg(join)
 
-	var scratch []float32
 	for _, poly := range polylines {
 		// AppendStrokeTris skips short and odd-length polylines itself.
 		scratch = gui.AppendStrokeTris(&result, poly, halfW,
 			capStyle, joinStyle, scratch)
 	}
-	return result
+	return result, scratch
 }
 
 // strokeCapFromSvg maps an SVG cap onto the shared style. Anything

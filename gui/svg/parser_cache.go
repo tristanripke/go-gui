@@ -99,7 +99,9 @@ func (p *Parser) ClearSvgParserCache() {
 
 func (p *Parser) buildParsed(hash uint64, sourceKey string, vg *vectorGraphic, scale float32) *gui.SvgParsed {
 	resolveAnimationTargets(vg)
-	tpaths := vg.getTriangles(scale)
+	sc := p.getTessScratch()
+	tpaths := vg.tessellatePathsInto(nil, vg.Paths, scale, sc)
+	p.putTessScratch(sc)
 	result := &gui.SvgParsed{
 		Paths:          tpaths,
 		Texts:          vg.Texts,

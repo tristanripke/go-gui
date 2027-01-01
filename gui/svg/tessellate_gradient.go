@@ -106,17 +106,25 @@ func gradParams(g *gui.SvgGradientDef, offsets *[]float32) gradmesh.Params {
 }
 
 func bboxFromTriangles(tris []float32) (float32, float32, float32, float32) {
-	if len(tris) < 2 {
+	n := len(tris)
+	if n < 2 {
 		return 0, 0, 0, 0
 	}
 	minX, minY := tris[0], tris[1]
 	maxX, maxY := minX, minY
-	for i := 2; i < len(tris); i += 2 {
-		x, y := tris[i], tris[i+1]
-		minX = min(minX, x)
-		maxX = max(maxX, x)
-		minY = min(minY, y)
-		maxY = max(maxY, y)
+	for i := 2; i+1 < n; i += 2 {
+		x := tris[i]
+		y := tris[i+1]
+		if x < minX {
+			minX = x
+		} else if x > maxX {
+			maxX = x
+		}
+		if y < minY {
+			minY = y
+		} else if y > maxY {
+			maxY = y
+		}
 	}
 	return minX, minY, maxX, maxY
 }

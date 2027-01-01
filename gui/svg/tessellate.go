@@ -47,8 +47,64 @@ func sanitizeTessScale(scale float32) float32 {
 
 // tessellatePaths tessellates an arbitrary set of VectorPaths,
 // using the VectorGraphic's clip paths and gradients.
+func (vg *vectorGraphic) appendFillTess(
+	result []gui.TessellatedPath,
+	triArena []float32,
+	path *vectorPath,
+	polylines [][]float32,
+	seed gui.TessellatedPath,
+	useArena bool,
+	fillScratch *pathfill.Scratch,
+) ([]gui.TessellatedPath, []float32, bool) {
+	hasGradient := path.FillGradientID != ""
+	var rawTris []float32
+	if useArena && !hasGradient {
+		triStart := len(triArena)
+		triArena = pathfill.Append(triArena, polylines, pathfillRule(path.fillRule), fillScratch)
+		if len(triArena) > triStart {
+			rawTris = triArena[triStart:len(triArena):len(triArena)]
+		}
+	} else {
+		rawTris = tessellatePolylinesWithScratch(polylines, path.fillRule, fillScratch)
+	}
+	if len(rawTris) == 0 {
+		return result, triArena, false
+	}
+	if hasGradient {
+		g, ok := vg.Gradients[path.FillGradientID]
+		if !ok {
+			return result, triArena, false
+		}
+		grad := g
+		if g.GradientUnits == "objectBoundingBox" || g.GradientUnits == "" {
+			bx0, by0, bx1, by1 := bboxFromTriangles(rawTris)
+			grad = resolveGradient(g, bx0, by0, bx1, by1)
+		}
+		fillTris := subdivideGradientTris(rawTris, grad)
+		vcols := gradVertexColors(fillTris, &grad, path.Opacity*path.FillOpacity)
+		out := seed
+		out.Triangles = fillTris
+		out.Color = path.FillColor
+		out.VertexColors = vcols
+		return append(result, out), triArena, true
+	}
+	out := seed
+	out.Triangles = rawTris
+	out.Color = path.FillColor
+	return append(result, out), triArena, true
+}
+
 func (vg *vectorGraphic) tessellatePaths(paths []vectorPath, scale float32) []gui.TessellatedPath {
-	result := make([]gui.TessellatedPath, 0, len(paths)*2)
+	return vg.tessellatePathsInto(nil, paths, scale, nil)
+}
+
+func (vg *vectorGraphic) tessellatePathsInto(
+	dst []gui.TessellatedPath, paths []vectorPath, scale float32, sc *svgTessScratch,
+) []gui.TessellatedPath {
+	result := dst
+	if result == nil {
+		result = make([]gui.TessellatedPath, 0, len(paths))
+	}
 
 	baseTol := 0.5 / sanitizeTessScale(scale)
 	tolerance := baseTol
@@ -68,6 +124,17 @@ func (vg *vectorGraphic) tessellatePaths(paths []vectorPath, scale float32) []gu
 	// no clipPaths exist (most icons/spinners) — appendClipMasks
 	// nil-guards both read and write.
 	clipTriCache := newClipTriCache(len(vg.clipPaths))
+	var fillScratch *pathfill.Scratch
+	if sc != nil {
+		fillScratch = &sc.fillScratch
+	}
+	// Pack triangles for multi-path graphics into one shared backing
+	// slice so each filled or solid-stroked path does not incur its own
+	// heap allocation. 3-index sub-slices isolate each path's capacity.
+	var triArena []float32
+	if len(paths) > 1 {
+		triArena = make([]float32, 0, min(len(paths)*36, 4096))
+	}
 
 	for i := range paths {
 		path := &paths[i]
@@ -85,40 +152,17 @@ func (vg *vectorGraphic) tessellatePaths(paths []vectorPath, scale float32) []gu
 		// applicable; preserve through the copy here.
 		seed.Animated = path.Animated
 		seed.Primitive = path.Primitive
-		polylines := flattenPathWithBake(path, tolerance, bake)
+		polylines := flattenPathWithBakeInto(path, tolerance, bake, sc)
 
 		emittedGeometry := false
 
 		// Fill tessellation
-		hasGradient := path.FillGradientID != ""
-		if path.FillColor.A > 0 || hasGradient {
-			rawTris := tessellatePolylines(polylines, path.fillRule)
-			if len(rawTris) > 0 {
-				if hasGradient {
-					if g, ok := vg.Gradients[path.FillGradientID]; ok {
-						grad := g
-						if g.GradientUnits == "objectBoundingBox" || g.GradientUnits == "" {
-							bx0, by0, bx1, by1 := bboxFromTriangles(rawTris)
-							grad = resolveGradient(g, bx0, by0, bx1, by1)
-						}
-						fillTris := subdivideGradientTris(rawTris, grad)
-						vcols := gradVertexColors(fillTris, &grad,
-							path.Opacity*path.FillOpacity)
-						out := seed
-						out.Triangles = fillTris
-						out.Color = path.FillColor
-						out.VertexColors = vcols
-						result = append(result, out)
-						emittedGeometry = true
-					}
-				} else {
-					out := seed
-					out.Triangles = rawTris
-					out.Color = path.FillColor
-					result = append(result, out)
-					emittedGeometry = true
-				}
-			}
+		if path.FillColor.A > 0 || path.FillGradientID != "" {
+			var emitted bool
+			result, triArena, emitted = vg.appendFillTess(
+				result, triArena, path, polylines, seed,
+				len(paths) > 1, fillScratch)
+			emittedGeometry = emittedGeometry || emitted
 		}
 
 		// Stroke tessellation. Stroke width stays in viewBox units
@@ -137,7 +181,13 @@ func (vg *vectorGraphic) tessellatePaths(paths []vectorPath, scale float32) []gu
 				strokePoly = applyDasharray(polylines,
 					path.strokeDasharray, path.StrokeDashOffset)
 			}
-			rawStroke := tessellateStroke(strokePoly, strokeWidth, path.strokeCap, path.strokeJoin)
+			var rawStroke []float32
+			if sc != nil {
+				rawStroke, sc.strokeScratch = tessellateStrokeWithScratch(
+					strokePoly, strokeWidth, path.strokeCap, path.strokeJoin, sc.strokeScratch)
+			} else {
+				rawStroke = tessellateStroke(strokePoly, strokeWidth, path.strokeCap, path.strokeJoin)
+			}
 			if len(rawStroke) > 0 {
 				if hasStrokeGrad {
 					if g, ok := vg.Gradients[path.strokeGradientID]; ok {
@@ -475,28 +525,47 @@ func flattenPath(path *vectorPath, tolerance float32) [][]float32 {
 // false, vertices emit in local (pre-transform) space — caller applies
 // the transform at render time via TessellatedPath.Base* fields.
 func flattenPathWithBake(path *vectorPath, tolerance float32, bakeXform bool) [][]float32 {
+	return flattenPathWithBakeInto(path, tolerance, bakeXform, nil)
+}
+
+func flattenPathWithBakeInto(path *vectorPath, tolerance float32, bakeXform bool, sc *svgTessScratch) [][]float32 {
+	if len(path.Segments) == 0 {
+		return nil
+	}
 	var polylines [][]float32
-	estimatedCap := len(path.Segments) * 16
-	current := make([]float32, 0, estimatedCap)
+	var arena []float32
+	if sc != nil {
+		polylines = sc.polys[:0]
+		arena = sc.polyArena[:0]
+	} else {
+		estimatedCap := len(path.Segments) * 16
+		arena = make([]float32, 0, estimatedCap)
+	}
+	segStart := 0
 	var x, y, startX, startY float32
 	hasTx := bakeXform
+
+	flush := func(minFloats int) {
+		if len(arena)-segStart >= minFloats {
+			end := len(arena)
+			polylines = append(polylines, arena[segStart:end:end])
+		}
+		segStart = len(arena)
+	}
 
 	for _, seg := range path.Segments {
 		switch seg.Cmd {
 		case cmdMoveTo:
-			if len(current) >= 4 {
-				polylines = append(polylines, current)
-			}
-			current = make([]float32, 0, estimatedCap)
+			flush(4)
 			x = seg.Points[0]
 			y = seg.Points[1]
 			startX = x
 			startY = y
 			if hasTx {
 				tx, ty := applyTransformPt(x, y, path.Transform)
-				current = append(current, tx, ty)
+				arena = append(arena, tx, ty)
 			} else {
-				current = append(current, x, y)
+				arena = append(arena, x, y)
 			}
 
 		case cmdLineTo:
@@ -504,15 +573,15 @@ func flattenPathWithBake(path *vectorPath, tolerance float32, bakeXform bool) []
 			y = seg.Points[1]
 			if hasTx {
 				tx, ty := applyTransformPt(x, y, path.Transform)
-				if len(current) >= 2 && tx == current[len(current)-2] && ty == current[len(current)-1] {
+				if len(arena)-segStart >= 2 && tx == arena[len(arena)-2] && ty == arena[len(arena)-1] {
 					continue
 				}
-				current = append(current, tx, ty)
+				arena = append(arena, tx, ty)
 			} else {
-				if len(current) >= 2 && x == current[len(current)-2] && y == current[len(current)-1] {
+				if len(arena)-segStart >= 2 && x == arena[len(arena)-2] && y == arena[len(arena)-1] {
 					continue
 				}
-				current = append(current, x, y)
+				arena = append(arena, x, y)
 			}
 
 		case cmdQuadTo:
@@ -524,9 +593,9 @@ func flattenPathWithBake(path *vectorPath, tolerance float32, bakeXform bool) []
 				tx, ty := applyTransformPt(x, y, path.Transform)
 				tcx, tcy := applyTransformPt(cx, cy, path.Transform)
 				tex, tey := applyTransformPt(ex, ey, path.Transform)
-				flattenQuad(tx, ty, tcx, tcy, tex, tey, tolerance, &current)
+				flattenQuad(tx, ty, tcx, tcy, tex, tey, tolerance, &arena)
 			} else {
-				flattenQuad(x, y, cx, cy, ex, ey, tolerance, &current)
+				flattenQuad(x, y, cx, cy, ex, ey, tolerance, &arena)
 			}
 			x = ex
 			y = ey
@@ -543,35 +612,37 @@ func flattenPathWithBake(path *vectorPath, tolerance float32, bakeXform bool) []
 				tc1x, tc1y := applyTransformPt(c1x, c1y, path.Transform)
 				tc2x, tc2y := applyTransformPt(c2x, c2y, path.Transform)
 				tex, tey := applyTransformPt(ex, ey, path.Transform)
-				flattenCubic(tx, ty, tc1x, tc1y, tc2x, tc2y, tex, tey, tolerance, &current)
+				flattenCubic(tx, ty, tc1x, tc1y, tc2x, tc2y, tex, tey, tolerance, &arena)
 			} else {
-				flattenCubic(x, y, c1x, c1y, c2x, c2y, ex, ey, tolerance, &current)
+				flattenCubic(x, y, c1x, c1y, c2x, c2y, ex, ey, tolerance, &arena)
 			}
 			x = ex
 			y = ey
 
 		case cmdClose:
-			if len(current) >= 2 {
+			if len(arena)-segStart >= 2 {
 				if x != startX || y != startY {
 					if hasTx {
 						tx, ty := applyTransformPt(startX, startY, path.Transform)
-						current = append(current, tx, ty)
+						arena = append(arena, tx, ty)
 					} else {
-						current = append(current, startX, startY)
+						arena = append(arena, startX, startY)
 					}
 				}
 			}
-			if len(current) >= 6 {
-				polylines = append(polylines, current)
-			}
-			current = make([]float32, 0, estimatedCap)
+			flush(6)
 			x = startX
 			y = startY
 		}
 	}
 
-	if len(current) >= 4 {
-		polylines = append(polylines, current)
+	flush(4)
+	if sc != nil {
+		// Re-slice polylines against final arena in case arena grew after
+		// earlier flushes? No: earlier subslices keep their own backing array
+		// if arena grew, so they stay valid! Save grown arena/polys back.
+		sc.polyArena = arena
+		sc.polys = polylines
 	}
 	return polylines
 }

@@ -19,6 +19,12 @@ func tessellatePolylines(polylines [][]float32, rule fillRule) []float32 {
 	return pathfill.Append(nil, polylines, pathfillRule(rule), nil)
 }
 
+func tessellatePolylinesWithScratch(
+	polylines [][]float32, rule fillRule, scratch *pathfill.Scratch,
+) []float32 {
+	return pathfill.Append(nil, polylines, pathfillRule(rule), scratch)
+}
+
 // pathfillRule maps an SVG fill rule onto the shared rule. Anything
 // outside evenodd — including the zero value — fills nonzero, which
 // is the SVG default.

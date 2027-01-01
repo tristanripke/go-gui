@@ -32,41 +32,41 @@ const (
 // imports gui), so this is a separate small parser for defs
 // paths only. Bounds and number guards live here, not there.
 //
-//nolint:gocyclo // SVG path command switch
+//nolint:gocyclo,cyclop // SVG path command switch
 func flattenDefsPath(d string, scale float32) []float32 {
 	// A bad scale writes NaN or Inf into each point. The arc
 	// table check below drops such paths, but skip the work.
 	if !f32IsFinite(scale) || scale <= 0 {
 		return nil
 	}
-	tokens := tokenizeSvgPath(d)
-	if len(tokens) == 0 {
+	sc := defsPathScanner{d: d}
+	if _, ok := sc.peek(); !ok {
 		return nil
 	}
 
-	var out []float32
+	out := make([]float32, 0, min(max(len(d)/2, 16), 256))
 	var cx, cy float32 // current position
 	var startX, startY float32
 	var lastCtrlX, lastCtrlY float32
 	var lastCmd string
-	i := 0
 
-	for i < len(tokens) {
-		// Stop at the cap. The path keeps its prefix, which
-		// still gives a valid (if shorter) line for sampling.
-		if len(out) >= maxDefsPathFloats {
+	// Stop at the cap. The path keeps its prefix, which
+	// still gives a valid (if shorter) line for sampling.
+	for len(out) < maxDefsPathFloats {
+		cmd, ok := sc.next()
+		if !ok {
 			break
 		}
-		cmd := tokens[i]
-		i++
 
 		switch cmd {
 		case "M", "m":
 			rel := cmd == "m"
-			for i+1 < len(tokens) && !isSvgCommand(tokens[i]) {
-				x := parseFloat(tokens[i])
-				y := parseFloat(tokens[i+1])
-				i += 2
+			for sc.hasNum() {
+				x, ok1 := sc.nextNum()
+				y, ok2 := sc.nextNum()
+				if !ok1 || !ok2 {
+					break
+				}
 				if rel {
 					x += cx
 					y += cy
@@ -78,10 +78,12 @@ func flattenDefsPath(d string, scale float32) []float32 {
 
 		case "L", "l":
 			rel := cmd == "l"
-			for i+1 < len(tokens) && !isSvgCommand(tokens[i]) {
-				x := parseFloat(tokens[i])
-				y := parseFloat(tokens[i+1])
-				i += 2
+			for sc.hasNum() {
+				x, ok1 := sc.nextNum()
+				y, ok2 := sc.nextNum()
+				if !ok1 || !ok2 {
+					break
+				}
 				if rel {
 					x += cx
 					y += cy
@@ -92,9 +94,8 @@ func flattenDefsPath(d string, scale float32) []float32 {
 
 		case "H", "h":
 			rel := cmd == "h"
-			for i < len(tokens) && !isSvgCommand(tokens[i]) {
-				x := parseFloat(tokens[i])
-				i++
+			for sc.hasNum() {
+				x, _ := sc.nextNum()
 				if rel {
 					x += cx
 				}
@@ -104,9 +105,8 @@ func flattenDefsPath(d string, scale float32) []float32 {
 
 		case "V", "v":
 			rel := cmd == "v"
-			for i < len(tokens) && !isSvgCommand(tokens[i]) {
-				y := parseFloat(tokens[i])
-				i++
+			for sc.hasNum() {
+				y, _ := sc.nextNum()
 				if rel {
 					y += cy
 				}
@@ -116,14 +116,16 @@ func flattenDefsPath(d string, scale float32) []float32 {
 
 		case "C", "c":
 			rel := cmd == "c"
-			for i+5 < len(tokens) && !isSvgCommand(tokens[i]) {
-				x1 := parseFloat(tokens[i])
-				y1 := parseFloat(tokens[i+1])
-				x2 := parseFloat(tokens[i+2])
-				y2 := parseFloat(tokens[i+3])
-				x := parseFloat(tokens[i+4])
-				y := parseFloat(tokens[i+5])
-				i += 6
+			for sc.hasNum() {
+				x1, ok1 := sc.nextNum()
+				y1, ok2 := sc.nextNum()
+				x2, ok3 := sc.nextNum()
+				y2, ok4 := sc.nextNum()
+				x, ok5 := sc.nextNum()
+				y, ok6 := sc.nextNum()
+				if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !ok6 {
+					break
+				}
 				if rel {
 					x1 += cx
 					y1 += cy
@@ -139,8 +141,7 @@ func flattenDefsPath(d string, scale float32) []float32 {
 
 		case "S", "s":
 			rel := cmd == "s"
-			for i+3 < len(tokens) && !isSvgCommand(tokens[i]) {
-				// Reflect control point from previous C/c/S/s.
+			for sc.hasNum() {
 				var c1x, c1y float32
 				if lastCmd == "C" || lastCmd == "c" ||
 					lastCmd == "S" || lastCmd == "s" {
@@ -150,11 +151,13 @@ func flattenDefsPath(d string, scale float32) []float32 {
 					c1x = cx
 					c1y = cy
 				}
-				c2x := parseFloat(tokens[i])
-				c2y := parseFloat(tokens[i+1])
-				x := parseFloat(tokens[i+2])
-				y := parseFloat(tokens[i+3])
-				i += 4
+				c2x, ok1 := sc.nextNum()
+				c2y, ok2 := sc.nextNum()
+				x, ok3 := sc.nextNum()
+				y, ok4 := sc.nextNum()
+				if !ok1 || !ok2 || !ok3 || !ok4 {
+					break
+				}
 				if rel {
 					c2x += cx
 					c2y += cy
@@ -169,12 +172,14 @@ func flattenDefsPath(d string, scale float32) []float32 {
 
 		case "Q", "q":
 			rel := cmd == "q"
-			for i+3 < len(tokens) && !isSvgCommand(tokens[i]) {
-				x1 := parseFloat(tokens[i])
-				y1 := parseFloat(tokens[i+1])
-				x := parseFloat(tokens[i+2])
-				y := parseFloat(tokens[i+3])
-				i += 4
+			for sc.hasNum() {
+				x1, ok1 := sc.nextNum()
+				y1, ok2 := sc.nextNum()
+				x, ok3 := sc.nextNum()
+				y, ok4 := sc.nextNum()
+				if !ok1 || !ok2 || !ok3 || !ok4 {
+					break
+				}
 				if rel {
 					x1 += cx
 					y1 += cy
@@ -188,8 +193,7 @@ func flattenDefsPath(d string, scale float32) []float32 {
 
 		case "T", "t":
 			rel := cmd == "t"
-			for i+1 < len(tokens) && !isSvgCommand(tokens[i]) {
-				// Reflect control point from previous Q/q/T/t.
+			for sc.hasNum() {
 				var c1x, c1y float32
 				if lastCmd == "Q" || lastCmd == "q" ||
 					lastCmd == "T" || lastCmd == "t" {
@@ -199,9 +203,11 @@ func flattenDefsPath(d string, scale float32) []float32 {
 					c1x = cx
 					c1y = cy
 				}
-				x := parseFloat(tokens[i])
-				y := parseFloat(tokens[i+1])
-				i += 2
+				x, ok1 := sc.nextNum()
+				y, ok2 := sc.nextNum()
+				if !ok1 || !ok2 {
+					break
+				}
 				if rel {
 					x += cx
 					y += cy
@@ -213,7 +219,7 @@ func flattenDefsPath(d string, scale float32) []float32 {
 			}
 
 		case "A", "a":
-			flattenArcCmd(&out, tokens, &i, &cx, &cy,
+			flattenArcCmdScan(&out, &sc, &cx, &cy,
 				cmd == "a", scale)
 
 		case "Z", "z":
@@ -224,6 +230,9 @@ func flattenDefsPath(d string, scale float32) []float32 {
 			// Skip unknown commands.
 		}
 		lastCmd = cmd
+	}
+	if len(out) == 0 {
+		return nil
 	}
 	// The loop checks the cap once per command letter. One letter
 	// with many implicit repeats ("L 1,1 2,2 ...") appends past it,
@@ -236,11 +245,8 @@ func flattenDefsPath(d string, scale float32) []float32 {
 
 // flattenArcCmd flattens one run of SVG arc commands from tokens
 // at index *i, appending to out and moving the current point.
-// Split from flattenDefsPath to keep that switch small.
 func flattenArcCmd(out *[]float32, tokens []string, i *int,
 	cx, cy *float32, rel bool, scale float32) {
-	// A flag can take only part of a token (see arcFlag), so the number of
-	// tokens per arc is not fixed. Each value is bounds-checked as it is read.
 	ok := true
 	more := func() bool {
 		ok = ok && *i < len(tokens) && !isSvgCommand(tokens[*i])
@@ -254,10 +260,6 @@ func flattenArcCmd(out *[]float32, tokens []string, i *int,
 		*i++
 		return v
 	}
-	// arcFlag reads a one-character '0' or '1' flag, which needs no separator
-	// in SVG path grammar. The rest of the token stays in its slot as the next
-	// value. Any other token is read whole, non-zero is true. Same rule as
-	// (*pathParser).arcFlag in gui/svg, which this package cannot import.
 	arcFlag := func() bool {
 		if !more() {
 			return false
@@ -273,11 +275,6 @@ func flattenArcCmd(out *[]float32, tokens []string, i *int,
 		}
 		return tok[0] == '1'
 	}
-	// One command letter can hold many arcs, and one arc adds many points, so
-	// the cap is checked here too. flattenDefsPath cuts the small overshoot.
-	// arcFlags reads both flags. Same rule as (*pathParser).arcFlags: a float
-	// form large-arc flag ("1.0") makes both flags whole numbers. After a plain
-	// large-arc flag, "1.0" is sweep 1 and x ".0".
 	arcFlags := func() (bool, bool) {
 		if more() {
 			tok := tokens[*i]
@@ -386,6 +383,11 @@ func isSvgCommandRune(ch rune) bool {
 }
 
 func parseFloat(s string) float32 {
+	if len(s) > 0 && len(s) <= 10 {
+		if v, ok := parseFastDecimal(s); ok {
+			return v
+		}
+	}
 	v, _ := strconv.ParseFloat(s, 32)
 	// Bad tokens become 0, as in the svg package parser. NaN
 	// and Inf become 0 too: both poison the arc table math.

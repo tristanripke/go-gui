@@ -56,7 +56,8 @@ func parseTransform(s string) [6]float32 {
 		}
 		parenEnd += parenStart
 
-		args := parseNumberList(str[parenStart+1 : parenEnd])
+		var argBuf [6]float32
+		args := appendNumberList(argBuf[:0], str[parenStart+1:parenEnd])
 		m := parseSingleTransform(name, args)
 		result = matrixMultiply(result, m)
 		pos = parenEnd + 1

@@ -78,32 +78,17 @@ func parseSvg(content string) (*vectorGraphic, error) {
 	return parseSvgWith(content, parseOptions{})
 }
 
-// parseSvgWith is the options-aware variant of parseSvg. opts is
-// snapshotted into the cascade (e.g. for @media reduced-motion).
-func parseSvgWith(content string, opts parseOptions) (*vectorGraphic, error) {
-	if len(content) > maxSvgFileSize {
-		return nil, fmt.Errorf("svg: content too large: %d bytes", len(content))
-	}
-	root, err := decodeSvgTree(content)
-	if err != nil {
-		return nil, err
-	}
-	expandUseElements(root)
-
-	vg := &vectorGraphic{
-		Width:  defaultIconSize,
-		Height: defaultIconSize,
-	}
-
+func parseSvgRootViewport(root *xmlNode, vg *vectorGraphic) {
 	// viewBox on root. Fall back to lowercase "viewbox" — SVG-in-HTML
 	// authoring (and several svg-spinners assets) ship the attribute
 	// lowercased; XHTML strict-mode is rare in the wild.
-	vb, ok := root.AttrMap["viewBox"]
+	vb, ok := root.attr("viewBox")
 	if !ok {
-		vb, ok = root.AttrMap["viewbox"]
+		vb, ok = root.attr("viewbox")
 	}
 	if ok {
-		nums := parseNumberList(vb)
+		var vbBuf [4]float32
+		nums := appendNumberList(vbBuf[:0], vb)
 		if len(nums) >= 4 {
 			vg.ViewBoxX = nums[0]
 			vg.ViewBoxY = nums[1]
@@ -111,29 +96,71 @@ func parseSvgWith(content string, opts parseOptions) (*vectorGraphic, error) {
 			vg.Height = clampViewBoxDim(nums[3])
 		}
 	} else {
-		if w, ok := root.AttrMap["width"]; ok {
+		if w, ok := root.attr("width"); ok {
 			vg.Width = clampViewBoxDim(parseLength(w))
 		}
-		if h, ok := root.AttrMap["height"]; ok {
+		if h, ok := root.attr("height"); ok {
 			vg.Height = clampViewBoxDim(parseLength(h))
 		}
 	}
-
 	vg.A11y = parseRootA11y(root)
-	vg.PreserveAlign, vg.PreserveSlice = parsePreserveAspectRatio(
-		root.AttrMap["preserveAspectRatio"])
+	if par, ok := root.attr("preserveAspectRatio"); ok {
+		vg.PreserveAlign, vg.PreserveSlice = parsePreserveAspectRatio(par)
+	}
+}
 
-	// Pre-pass: extract <defs>.
-	vg.clipPaths = parseDefsClipPaths(root)
-	vg.Gradients = parseDefsGradients(root)
-	vg.Filters = parseDefsFilters(root)
-	vg.DefsPaths = parseDefsPaths(root)
+// parseSvgWith is the options-aware variant of parseSvg. opts is
+// snapshotted into the cascade (e.g. for @media reduced-motion).
+func parseSvgWith(content string, opts parseOptions) (*vectorGraphic, error) {
+	if len(content) > maxSvgFileSize {
+		return nil, fmt.Errorf("svg: content too large: %d bytes", len(content))
+	}
+	root, meta, err := decodeSvgTreeWithMeta(content, false)
+	if err != nil {
+		return nil, err
+	}
+	if meta.hasUse {
+		populateCompatTree(root)
+		expandUseElements(root)
+		// <use> expansion may synthesize <defs><clipPath> or clone
+		// arbitrary subtrees, so enable all def/style passes.
+		meta.hasDefs = true
+		meta.hasClip = true
+		meta.hasGrad = true
+		meta.hasFilter = true
+		meta.hasStyle = true
+	}
+
+	vg := &vectorGraphic{
+		Width:  defaultIconSize,
+		Height: defaultIconSize,
+	}
+	parseSvgRootViewport(root, vg)
+
+	// Pre-pass: extract <defs> only when matching tags exist.
+	if meta.hasClip {
+		vg.clipPaths = parseDefsClipPaths(root)
+	}
+	if meta.hasGrad {
+		vg.Gradients = parseDefsGradients(root)
+	}
+	if meta.hasFilter {
+		vg.Filters = parseDefsFilters(root)
+	}
+	if meta.hasDefs {
+		vg.DefsPaths = parseDefsPaths(root)
+	}
 
 	// viewBox offset is applied at render time; triangles, animation
 	// centers, and motion paths all stay in raw viewBox space.
-	sheet := css.ParseFull(collectStyleBlocks(root), css.ParseOptions{
-		PrefersReducedMotion: opts.PrefersReducedMotion,
-	})
+	var sheet css.Stylesheet
+	if meta.hasStyle {
+		if blocks := collectStyleBlocks(root); blocks != "" {
+			sheet = css.ParseFull(blocks, css.ParseOptions{
+				PrefersReducedMotion: opts.PrefersReducedMotion,
+			})
+		}
+	}
 	state := &parseState{
 		defsPaths:    vg.DefsPaths,
 		cssRules:     sheet.Rules,
@@ -150,11 +177,16 @@ func parseSvgWith(content string, opts parseOptions) (*vectorGraphic, error) {
 	// Merge presentation attributes (and matched author rules, when
 	// any) from the root <svg> tag so shapes that inherit e.g.
 	// fill="currentColor" pick it up.
-	rootInfo := makeElementInfo("svg", root.OpenTag, 1, true, root.AttrMap)
-	applyPseudoState(&rootInfo, state)
-	defStyle := computeStyle(root.OpenTag,
+	hasRules := len(state.cssRules) > 0
+	var rootInfo css.ElementInfo
+	var ancestors []css.ElementInfo
+	if hasRules {
+		rootInfo = makeElementInfoNode(root, 1, true, true)
+		applyPseudoState(&rootInfo, state)
+		ancestors = []css.ElementInfo{rootInfo}
+	}
+	defStyle := computeStyleNode(root,
 		defaultComputedStyle(identityTransform), state, rootInfo, nil, nil)
-	ancestors := []css.ElementInfo{rootInfo}
 	allPaths := parseSvgContent(root, defStyle, 0, state, ancestors)
 
 	// Separate filtered paths from main paths.
@@ -342,7 +374,18 @@ func mintSynthID(prefix string, n *int) string {
 	return prefix + strconv.Itoa(*n)
 }
 
+var synthAnimIDs = [16]string{
+	"__anim_1", "__anim_2", "__anim_3", "__anim_4",
+	"__anim_5", "__anim_6", "__anim_7", "__anim_8",
+	"__anim_9", "__anim_10", "__anim_11", "__anim_12",
+	"__anim_13", "__anim_14", "__anim_15", "__anim_16",
+}
+
 func (s *parseState) synthGroupID() string {
+	if s.synthID >= 0 && s.synthID < len(synthAnimIDs) {
+		s.synthID++
+		return synthAnimIDs[s.synthID-1]
+	}
 	return mintSynthID("__anim_", &s.synthID)
 }
 
@@ -351,10 +394,14 @@ func (s *parseState) synthNestedClipID() string {
 }
 
 // recordGroupParent registers child→parent in the GroupParent edge
-// map, lazy-initing the map on first write.
+// map, lazy-initing the map on first write. Top-level groups (empty
+// parent) have no ancestor to walk to and need no map entry.
 func (s *parseState) recordGroupParent(child, parent string) {
+	if child == "" || parent == "" {
+		return
+	}
 	if s.groupParent == nil {
-		s.groupParent = make(map[string]string, 16)
+		s.groupParent = make(map[string]string, 8)
 	}
 	s.groupParent[child] = parent
 }

@@ -34,13 +34,13 @@ func parseRootA11y(root *xmlNode) gui.SvgA11y {
 			}
 		}
 	}
-	if v, ok := root.AttrMap["aria-label"]; ok {
+	if v, ok := root.attr("aria-label"); ok {
 		a.AriaLabel = clampA11yField(v)
 	}
-	if v, ok := root.AttrMap["aria-roledescription"]; ok {
+	if v, ok := root.attr("aria-roledescription"); ok {
 		a.AriaRoleDesc = clampA11yField(v)
 	}
-	if v, ok := root.AttrMap["aria-hidden"]; ok {
+	if v, ok := root.attr("aria-hidden"); ok {
 		// Bound input before EqualFold to avoid an unnecessary
 		// large-string comparison on adversarial values.
 		if len(v) > maxA11yFieldLen {

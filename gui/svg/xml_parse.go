@@ -19,19 +19,24 @@ func parseSvgContent(n *xmlNode, inherited computedStyle, depth int,
 	if depth > maxGroupDepth {
 		return paths
 	}
-	siblings := make([]css.ElementInfo, 0, len(n.Children))
+	hasRules := state != nil && len(state.cssRules) > 0
+	var siblings []css.ElementInfo
+	if hasRules {
+		siblings = make([]css.ElementInfo, 0, len(n.Children))
+	}
 	for i := range n.Children {
 		if state.elemCount >= maxElements {
 			break
 		}
 		c := &n.Children[i]
-		info := makeElementInfo(c.Name, c.OpenTag, i+1, false, c.AttrMap)
-		applyPseudoState(&info, state)
-		// sibsForThis captures preceding-sibling state at this element's
-		// position. siblings then accumulates `info` so the next
-		// iteration sees the current element as a preceding sibling.
-		sibsForThis := siblings
-		siblings = append(siblings, info)
+		var info css.ElementInfo
+		var sibsForThis []css.ElementInfo
+		if hasRules {
+			info = makeElementInfoNode(c, i+1, false, true)
+			applyPseudoState(&info, state)
+			sibsForThis = siblings
+			siblings = append(siblings, info)
+		}
 		switch c.Name {
 		case "defs":
 			// Already handled by defs pre-pass; sibling tracking above
@@ -42,76 +47,34 @@ func parseSvgContent(n *xmlNode, inherited computedStyle, depth int,
 				parseGroupOrLinkElement(c, inherited, depth, state,
 					info, ancestors, sibsForThis)...)
 
-		case "path":
-			parseShapeElement(c, inherited, state, info, ancestors,
-				sibsForThis, &paths,
-				func(gs computedStyle) (vectorPath, bool) {
-					return parsePathWithStyle(c.OpenTag, gs)
-				})
-
-		case "rect":
-			parseShapeElement(c, inherited, state, info, ancestors,
-				sibsForThis, &paths,
-				func(gs computedStyle) (vectorPath, bool) {
-					return parseRectWithStyle(c.OpenTag, gs)
-				})
-
-		case "circle":
-			parseShapeElement(c, inherited, state, info, ancestors,
-				sibsForThis, &paths,
-				func(gs computedStyle) (vectorPath, bool) {
-					return parseCircleWithStyle(c.OpenTag, gs)
-				})
-
-		case "ellipse":
-			parseShapeElement(c, inherited, state, info, ancestors,
-				sibsForThis, &paths,
-				func(gs computedStyle) (vectorPath, bool) {
-					return parseEllipseWithStyle(c.OpenTag, gs)
-				})
-
-		case "polygon":
-			parseShapeElement(c, inherited, state, info, ancestors,
-				sibsForThis, &paths,
-				func(gs computedStyle) (vectorPath, bool) {
-					return parsePolygonWithStyle(c.OpenTag, gs, true)
-				})
-
-		case "polyline":
-			parseShapeElement(c, inherited, state, info, ancestors,
-				sibsForThis, &paths,
-				func(gs computedStyle) (vectorPath, bool) {
-					return parsePolygonWithStyle(c.OpenTag, gs, false)
-				})
-
-		case "line":
-			parseShapeElement(c, inherited, state, info, ancestors,
-				sibsForThis, &paths,
-				func(gs computedStyle) (vectorPath, bool) {
-					return parseLineWithStyle(c.OpenTag, gs)
-				})
+		case "path", "rect", "circle", "ellipse", "polygon", "polyline", "line":
+			appendShapeNode(c, inherited, state, info, ancestors,
+				sibsForThis, &paths)
 
 		case "text":
 			parseTextContentElement(c, inherited, state, info,
 				ancestors, sibsForThis)
 
 		case "animate":
-			parseAnimationElement(c.OpenTag, inherited, state,
+			elem := c.ensureOpenTag()
+			parseAnimationElement(elem, inherited, state,
 				func() (gui.SvgAnimation, bool) {
-					return parseAnimateElement(c.OpenTag, inherited)
+					return parseAnimateElement(elem, inherited)
 				})
 
 		case "animateTransform":
-			parseAnimationElement(c.OpenTag, inherited, state,
+			elem := c.ensureOpenTag()
+			parseAnimationElement(elem, inherited, state,
 				func() (gui.SvgAnimation, bool) {
 					return parseAnimateTransformElement(
-						c.OpenTag, inherited)
+						elem, inherited)
 				})
 
 		case "set":
-			parseAnimationElement(c.OpenTag, inherited, state,
+			elem := c.ensureOpenTag()
+			parseAnimationElement(elem, inherited, state,
 				func() (gui.SvgAnimation, bool) {
-					return parseSetElement(c.OpenTag, inherited)
+					return parseSetElement(elem, inherited)
 				})
 
 		case "animateMotion":
@@ -134,7 +97,7 @@ func parseSvgContent(n *xmlNode, inherited computedStyle, depth int,
 func parseGroupOrLinkElement(c *xmlNode, inherited computedStyle, depth int,
 	state *parseState, info css.ElementInfo,
 	ancestors, sibsForThis []css.ElementInfo) []vectorPath {
-	gs := computeStyle(c.OpenTag, inherited, state, info, ancestors, sibsForThis)
+	gs := computeStyleNode(c, inherited, state, info, ancestors, sibsForThis)
 	if gs.Display == displayNone {
 		return nil
 	}
@@ -152,16 +115,16 @@ func parseGroupOrLinkElement(c *xmlNode, inherited computedStyle, depth int,
 	if gs.GroupID != "" && gs.GroupID != inherited.GroupID {
 		state.recordGroupParent(gs.GroupID, inherited.GroupID)
 	}
-	childAncestors := make([]css.ElementInfo, len(ancestors), len(ancestors)+1)
-	copy(childAncestors, ancestors)
-	childAncestors = append(childAncestors, info)
+	var childAncestors []css.ElementInfo
+	if state != nil && len(state.cssRules) > 0 {
+		childAncestors = make([]css.ElementInfo, len(ancestors), len(ancestors)+1)
+		copy(childAncestors, ancestors)
+		childAncestors = append(childAncestors, info)
+	}
 	animStart := len(state.animations)
-	var paths []vectorPath
-	pathStart := len(paths)
-	paths = append(paths,
-		parseSvgContent(c, gs, depth+1, state, childAncestors)...)
-	if hasCSSAnim && pathStart < len(paths) {
-		groupBox := unionPathBboxes(paths[pathStart:])
+	paths := parseSvgContent(c, gs, depth+1, state, childAncestors)
+	if hasCSSAnim && len(paths) > 0 {
+		groupBox := unionPathBboxes(paths)
 		compileCSSAnimations(gs.animation, 0,
 			gs.transformOrigin, groupBox, gs, state)
 		for ai := animStart; ai < len(state.animations); ai++ {
@@ -179,26 +142,23 @@ func parseGroupOrLinkElement(c *xmlNode, inherited computedStyle, depth int,
 func parseNestedSvgElement(c *xmlNode, inherited computedStyle, depth int,
 	state *parseState, info css.ElementInfo,
 	ancestors, sibsForThis []css.ElementInfo) []vectorPath {
-	gs := computeStyle(c.OpenTag, inherited, state, info,
+	gs := computeStyleNode(c, inherited, state, info,
 		ancestors, sibsForThis)
 	if gs.Display == displayNone {
 		return nil
 	}
 	state.elemCount++
 	innerVB, outerVP, viewportTx := computeNestedSvgViewport(
-		c.AttrMap, state.curViewport)
+		c.ensureAttrMap(), state.curViewport)
 	gs.Transform = matrixMultiply(gs.Transform, viewportTx)
 	savedVP := state.curViewport
-	// Authored = this element declared clip-path via any cascade
-	// origin (presentation attr / CSS / inline style), as
-	// opposed to inheriting from the parent. Inner nested <svg>s
-	// without their own clip still receive a fresh synth clip
-	// (innermost wins). Catches the "redeclared same id as
-	// parent" case that pure value comparison would miss.
 	authoredClip := gs.authoredClipPath && gs.clipPathID != ""
 	if !authoredClip && state.vg != nil &&
 		len(c.Children) > 0 && outerVP.clippable() {
 		cid := state.synthNestedClipID()
+		if state.vg.clipPaths == nil {
+			state.vg.clipPaths = make(map[string][]vectorPath)
+		}
 		state.vg.clipPaths[cid] = []vectorPath{{
 			Segments: segmentsForRect(
 				outerVP.X, outerVP.Y, outerVP.W, outerVP.H, 0, 0),
@@ -207,29 +167,15 @@ func parseNestedSvgElement(c *xmlNode, inherited computedStyle, depth int,
 		gs.clipPathID = cid
 	}
 	state.curViewport = innerVB
-	childAncestors := make([]css.ElementInfo, len(ancestors), len(ancestors)+1)
-	copy(childAncestors, ancestors)
-	childAncestors = append(childAncestors, info)
-	var paths []vectorPath
-	paths = append(paths,
-		parseSvgContent(c, gs, depth+1, state, childAncestors)...)
+	var childAncestors []css.ElementInfo
+	if state != nil && len(state.cssRules) > 0 {
+		childAncestors = make([]css.ElementInfo, len(ancestors), len(ancestors)+1)
+		copy(childAncestors, ancestors)
+		childAncestors = append(childAncestors, info)
+	}
+	paths := parseSvgContent(c, gs, depth+1, state, childAncestors)
 	state.curViewport = savedVP
 	return paths
-}
-
-// parseShapeElement dispatches a shape element (path, rect, circle, etc.)
-// via appendShape.
-func parseShapeElement(
-	c *xmlNode,
-	inherited computedStyle,
-	state *parseState,
-	info css.ElementInfo,
-	ancestors []css.ElementInfo,
-	siblings []css.ElementInfo,
-	paths *[]vectorPath,
-	parser func(gs computedStyle) (vectorPath, bool),
-) {
-	appendShape(c, inherited, state, info, ancestors, siblings, paths, parser)
 }
 
 // parseAnimationElement handles <animate>, <animateTransform>, and <set>.
@@ -258,7 +204,7 @@ func parseMotionAnimationElement(
 	if len(state.animations) < maxAnimations {
 		if a, ok := parseAnimateMotionElement(c, inherited, state); ok {
 			state.animations = append(state.animations, a)
-			registerAnimation(state, c.OpenTag, len(state.animations)-1)
+			registerAnimation(state, c.ensureOpenTag(), len(state.animations)-1)
 		}
 	}
 }
@@ -273,23 +219,23 @@ func parseTextContentElement(
 ) {
 	// Run cascade so author CSS, :hover/:focus, and display:none
 	// reach <text> the same way they reach shapes.
-	textGS := computeStyle(c.OpenTag, inherited, state, info,
+	textGS := computeStyleNode(c, inherited, state, info,
 		ancestors, sibsForThis)
 	if textGS.Display == displayNone {
 		return
 	}
 	state.elemCount++
-	textAncestors := make([]css.ElementInfo, len(ancestors), len(ancestors)+1)
-	copy(textAncestors, ancestors)
-	textAncestors = append(textAncestors, info)
+	var textAncestors []css.ElementInfo
+	if state != nil && len(state.cssRules) > 0 {
+		textAncestors = make([]css.ElementInfo, len(ancestors), len(ancestors)+1)
+		copy(textAncestors, ancestors)
+		textAncestors = append(textAncestors, info)
+	}
 	parseTextElement(c, textGS, state, textAncestors)
 }
 
-// appendShape wraps parseShapeElement's original bookkeeping: the
-// shape parser runs with an optionally-synthesized GroupID if the
-// node carries inline animation children, then inline anims are
-// folded onto the path's state.
-func appendShape(
+// appendShapeNode is the closure-free, xmlNode-native shape handler.
+func appendShapeNode(
 	c *xmlNode,
 	inherited computedStyle,
 	state *parseState,
@@ -297,21 +243,15 @@ func appendShape(
 	ancestors []css.ElementInfo,
 	siblings []css.ElementInfo,
 	paths *[]vectorPath,
-	parser func(gs computedStyle) (vectorPath, bool),
 ) {
-	// Always run the cascade for the shape so pres-attrs, author
-	// rules, and inline style are layered with the spec-correct
-	// precedence. Pin GroupID back to the parent's value — the
-	// inline-animation branch below owns shape-level GroupID
-	// assignment.
-	shapeGS := computeStyle(c.OpenTag, inherited, state, info, ancestors, siblings)
+	shapeGS := computeStyleNode(c, inherited, state, info, ancestors, siblings)
 	if shapeGS.Display == displayNone {
 		return
 	}
 	state.elemCount++
 	shapeGS.GroupID = inherited.GroupID
 	if nodeHasInlineAnimation(c) {
-		gid := c.AttrMap["id"]
+		gid := c.attrVal("id")
 		if gid == "" {
 			gid = state.synthGroupID()
 		}
@@ -326,7 +266,7 @@ func appendShape(
 	}
 
 	pathIdx := -1
-	if p, ok := parser(shapeGS); ok {
+	if p, ok := parseShapeNode(c, shapeGS); ok {
 		if shapeGS.GroupID != inherited.GroupID {
 			p.GroupID = shapeGS.GroupID
 		}
@@ -343,7 +283,9 @@ func appendShape(
 			shapeGS.transformOrigin,
 			(*paths)[pathIdx].bbox, shapeGS, state)
 	}
-	parseShapeInlineChildren(c, shapeGS, state)
+	if len(c.Children) > 0 {
+		parseShapeInlineChildren(c, shapeGS, state)
+	}
 	// Clip-pathed shapes skip re-tessellation.
 	if pathIdx >= 0 && (*paths)[pathIdx].clipPathID == "" {
 		for i := animStart; i < len(state.animations); i++ {
@@ -403,7 +345,7 @@ func scanOpacityAnimTargets(n *xmlNode) (all, fill, stroke bool) {
 		if c.Name != "animate" {
 			continue
 		}
-		switch c.AttrMap["attributeName"] {
+		switch c.attrVal("attributeName") {
 		case "opacity":
 			all = true
 		case "fill-opacity":
@@ -426,26 +368,29 @@ func parseShapeInlineChildren(
 		switch c.Name {
 		case "animate":
 			if len(state.animations) < maxAnimations {
-				if a, ok := parseAnimateForDispatch(c.OpenTag, shapeGS); ok {
+				elem := c.ensureOpenTag()
+				if a, ok := parseAnimateForDispatch(elem, shapeGS); ok {
 					state.animations = append(state.animations, a)
-					registerAnimation(state, c.OpenTag,
+					registerAnimation(state, elem,
 						len(state.animations)-1)
 				}
 			}
 		case "animateTransform":
 			if len(state.animations) < maxAnimations {
+				elem := c.ensureOpenTag()
 				if a, ok := parseAnimateTransformElement(
-					c.OpenTag, shapeGS); ok {
+					elem, shapeGS); ok {
 					state.animations = append(state.animations, a)
-					registerAnimation(state, c.OpenTag,
+					registerAnimation(state, elem,
 						len(state.animations)-1)
 				}
 			}
 		case "set":
 			if len(state.animations) < maxAnimations {
-				if a, ok := parseSetElement(c.OpenTag, shapeGS); ok {
+				elem := c.ensureOpenTag()
+				if a, ok := parseSetElement(elem, shapeGS); ok {
 					state.animations = append(state.animations, a)
-					registerAnimation(state, c.OpenTag,
+					registerAnimation(state, elem,
 						len(state.animations)-1)
 				}
 			}
@@ -454,7 +399,7 @@ func parseShapeInlineChildren(
 				if a, ok := parseAnimateMotionElement(
 					c, shapeGS, state); ok {
 					state.animations = append(state.animations, a)
-					registerAnimation(state, c.OpenTag,
+					registerAnimation(state, c.ensureOpenTag(),
 						len(state.animations)-1)
 				}
 			}
