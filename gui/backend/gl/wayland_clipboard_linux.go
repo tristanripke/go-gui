@@ -75,15 +75,24 @@ type wlOfferProxy interface {
 
 // wlOffer is an offer from another client and the best text type it has.
 type wlOffer struct {
-	px   wlOfferProxy
-	mime string // "" when it has no text
-	rank int
+	px         wlOfferProxy
+	mime       string // "" when it has no text
+	rank       int
+	hasURIList bool   // true when text/uri-list was offered (DnD files)
+	dndAction  uint32 // negotiated wl_data_offer.action value (v3+)
 }
 
 func (o *wlOffer) addMime(mime string) {
+	if mime == wlURIListMime {
+		o.hasURIList = true
+	}
 	if r := wlMimeRank(mime); r > o.rank {
 		o.mime, o.rank = strings.Clone(mime), r
 	}
+}
+
+func (o *wlOffer) setAction(action uint32) {
+	o.dndAction = action
 }
 
 // wlSelection is the state of one selection on the seat.
@@ -106,10 +115,13 @@ type wlClip struct {
 	primaryDev wl.ZwpPrimarySelectionDeviceV1
 	sel        [2]wlSelection // by wlSelKind
 	// offers holds every live offer by proxy, from its data_offer event
-	// until it is replaced or dropped. dnd is the offer of a drag over
-	// one of our windows; drops are not supported, so it is only freed.
-	offers map[uintptr]*wlOffer
-	dnd    uintptr
+	// until it is replaced or dropped. dnd tracks an active drag-and-drop
+	// offer over one of our windows (wayland_drop_linux.go).
+	offers     map[uintptr]*wlOffer
+	dnd        uintptr
+	dndSerial  uint32
+	dndTarget  *Backend
+	dndX, dndY float32
 }
 
 // attachSelection gets the seat's selection devices once the managers
@@ -125,15 +137,16 @@ func (s *wlSeat) attachSelection() {
 		c.dataDev.SetHandlers(wl.DataDeviceHandlers{
 			DataOffer: func(o wl.DataOffer) {
 				off := s.trackOffer(o)
-				o.SetHandlers(wl.DataOfferHandlers{Offer: off.addMime})
+				o.SetHandlers(wl.DataOfferHandlers{
+					Offer:  off.addMime,
+					Action: off.setAction,
+				})
 			},
 			Selection: func(o wl.DataOffer) { s.setOffer(wlSelClipboard, o.Ptr()) },
-			Enter: func(_ uint32, _ wl.Surface, _, _ wl.Fixed, o wl.DataOffer) {
-				s.dropOffer(c.dnd)
-				c.dnd = o.Ptr()
-			},
-			Leave: func() { s.dropOffer(c.dnd); c.dnd = 0 },
-			Drop:  func() { s.dropOffer(c.dnd); c.dnd = 0 },
+			Enter:     s.dndEnter,
+			Motion:    func(_ uint32, x, y wl.Fixed) { s.dndMotion(x, y) },
+			Leave:     s.dndLeave,
+			Drop:      s.dndDrop,
 		})
 	}
 	if !c.primaryDev.Valid() && s.d.primaryMgr.Valid() {
@@ -272,6 +285,8 @@ func (s *wlSeat) destroyClip() {
 		s.dropOffer(ptr)
 	}
 	c.dnd = 0
+	c.dndSerial = 0
+	c.dndTarget = nil
 	if c.dataDev.Valid() {
 		if c.dataDev.Version() >= 2 {
 			c.dataDev.Release()

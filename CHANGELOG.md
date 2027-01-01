@@ -10,6 +10,12 @@ and this project adheres to
 
 ### Added
 
+- **Wayland file drag-and-drop (`wl_data_device`).** The Linux Wayland backend
+  now accepts `text/uri-list` drag-and-drop offers, negotiates
+  `DND_ACTION_COPY`, reads the dropped URI list over a pipe, calls
+  `wl_data_offer.finish` only when the transfer succeeds with a valid action,
+  destroys the offer before invoking callbacks, and dispatches
+  `EventFileDropped` with the decoded local paths and drop coordinates.
 - **An app can read the reduced-motion setting (#1724).**
   `Window.PrefersReducedMotion` reports whether the system asks for reduced
   motion, so an app can skip or shorten its own animations. It is false with no

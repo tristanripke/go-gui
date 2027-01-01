@@ -116,8 +116,10 @@ and `destroy` frees Wayland objects.
   window between outputs.
 - **Monitors.** `Window.Screen` and `Window.Screens` read `wl_output` and
   xdg-output (#1417, [screen-information.md](screen-information.md)).
-- **Not yet.** Show/hide, opacity, the window icon and drag and drop are no-ops
-  on Wayland. `Window.Hide` therefore leaves `IsVisible` true there (#1170).
+- **Drag and drop.** File drop-in (`gui.EventFileDropped`) is supported via
+  `wl_data_device` (`text/uri-list`).
+- **Not yet.** Show/hide, opacity, and the window icon are no-ops on Wayland.
+  `Window.Hide` therefore leaves `IsVisible` true there (#1170).
 
 ### Input goes through one seat and the X11 key path
 

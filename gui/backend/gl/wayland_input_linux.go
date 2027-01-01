@@ -256,6 +256,9 @@ func (s *wlSeat) forget(b *Backend) {
 	if s.touches.target == b {
 		s.touches = wlTouches{}
 	}
+	if s.clip.dndTarget == b {
+		s.clip.dndTarget = nil
+	}
 	s.ime.forget(b)
 }
 
