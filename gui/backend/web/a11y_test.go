@@ -49,6 +49,8 @@ func TestAriaRoleCompleteness(t *testing.T) {
 		gui.AccessRoleToolbar,
 		gui.AccessRoleTree,
 		gui.AccessRoleTreeItem,
+		gui.AccessRoleToggleButton,
+		gui.AccessRoleStatusBar,
 	}
 	for _, r := range roles {
 		if int(r) >= len(ariaRole) {
@@ -96,6 +98,7 @@ func TestIsActionable(t *testing.T) {
 		gui.AccessRoleSlider,
 		gui.AccessRoleProgressBar,
 		gui.AccessRoleToolbar,
+		gui.AccessRoleStatusBar,
 	}
 	for _, r := range notActionable {
 		if isActionable(r) {

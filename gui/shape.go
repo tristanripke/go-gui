@@ -457,6 +457,11 @@ const (
 	// ROLE_TOGGLE_BUTTON on Linux. Appended, so the values before it do
 	// not move.
 	AccessRoleToggleButton
+	// AccessRoleStatusBar is a window status bar landmark (UIA StatusBar,
+	// AT-SPI ROLE_STATUS_BAR, macOS group with "status bar" role description,
+	// ARIA role="status").
+	// exportaudit:keep — caller-facing status bar accessibility landmark
+	AccessRoleStatusBar
 )
 
 // AccessState is a bitmask of dynamic accessibility states.

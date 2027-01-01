@@ -51,6 +51,7 @@ func TestAtspiRoleNumbers(t *testing.T) {
 		gui.AccessRoleTextArea: 79, gui.AccessRoleToolbar: 63,
 		gui.AccessRoleTree: 65, gui.AccessRoleTreeItem: 91,
 		gui.AccessRoleToggleButton: 62,
+		gui.AccessRoleStatusBar:    54,
 	}
 	for r := range atspiRole {
 		if got := atspiRole[r]; got != want[gui.AccessRole(r)] {

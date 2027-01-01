@@ -10,6 +10,11 @@ and this project adheres to
 
 ### Added
 
+- **`AccessRoleStatusBar` accessibility landmark.** Maps window status bars to
+  `UIA_StatusBarControlTypeId` (50017) on Windows, `ATSPI_ROLE_STATUS_BAR` (54)
+  on Linux, `NSAccessibilityGroupRole` with `"status bar"` role description on
+  macOS, and ARIA `role="status"` on web so screen readers can jump directly to
+  a window's status bar.
 - **An app can read the reduced-motion setting (#1724).**
   `Window.PrefersReducedMotion` reports whether the system asks for reduced
   motion, so an app can skip or shorten its own animations. It is false with no

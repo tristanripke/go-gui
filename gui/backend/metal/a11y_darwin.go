@@ -121,11 +121,12 @@ var a11yRoleNames = [...]string{
 	// (accessibilitySubrole below), as AppKit's own NSButton of
 	// type toggle reports it (#1483).
 	gui.AccessRoleToggleButton: "NSAccessibilityCheckBoxRole",
+	gui.AccessRoleStatusBar:    "NSAccessibilityGroupRole",
 }
 
 // The build fails when gui adds a role that the table above does not
 // give: the array index is then out of range.
-var _ = [1]struct{}{}[len(a11yRoleNames)-int(gui.AccessRoleToggleButton)-1]
+var _ = [1]struct{}{}[len(a11yRoleNames)-int(gui.AccessRoleStatusBar)-1]
 
 // a11ySyms holds the AppKit symbols. They are read on first use, not
 // at init, so an app that never starts the accessibility tree never
@@ -144,7 +145,8 @@ type a11ySyms struct {
 
 	// The values of a checkbox: "1" and "0". +1 CFStrings that live for
 	// the life of the process.
-	one, zero objc.ID
+	one, zero         objc.ID
+	statusBarRoleDesc objc.ID
 }
 
 var a11ySymbols = sync.OnceValue(func() *a11ySyms {
@@ -162,6 +164,7 @@ var a11ySymbols = sync.OnceValue(func() *a11ySyms {
 	s.toggleSubrole = objc.ID(darwinffi.Data(appkit, "NSAccessibilityToggleSubrole"))
 	s.one = objc.ID(darwinffi.CFString("1"))
 	s.zero = objc.ID(darwinffi.CFString("0"))
+	s.statusBarRoleDesc = objc.ID(darwinffi.CFString("status bar"))
 	return s
 })
 
@@ -331,6 +334,12 @@ func a11yElementMethods() []objc.MethodDef {
 			// what NSAccessibilityElement answers by default.
 			if _, e, _ := a11yLookup(self); e != nil && e.role == gui.AccessRoleToggleButton {
 				return a11ySymbols().toggleSubrole
+			}
+			return 0
+		}},
+		{Cmd: sel("accessibilityRoleDescription"), Fn: func(self objc.ID, _ objc.SEL) objc.ID {
+			if _, e, _ := a11yLookup(self); e != nil && e.role == gui.AccessRoleStatusBar {
+				return a11ySymbols().statusBarRoleDesc
 			}
 			return 0
 		}},

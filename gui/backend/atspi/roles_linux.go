@@ -32,6 +32,7 @@ const (
 	roleScrollPane  uint32 = 49 // ATSPI_ROLE_SCROLL_PANE
 	roleSeparator   uint32 = 50 // ATSPI_ROLE_SEPARATOR
 	roleSlider      uint32 = 51 // ATSPI_ROLE_SLIDER
+	roleStatusBar   uint32 = 54 // ATSPI_ROLE_STATUS_BAR
 	roleSwitchTgl   uint32 = 62 // ATSPI_ROLE_TOGGLE_BUTTON
 	roleToggleBtn   uint32 = 62 // ATSPI_ROLE_TOGGLE_BUTTON
 	roleToolbar     uint32 = 63 // ATSPI_ROLE_TOOL_BAR
@@ -45,11 +46,11 @@ const (
 )
 
 // atspiRole maps AccessRole to AT-SPI2 role uint32.
-var atspiRole [gui.AccessRoleToggleButton + 1]uint32
+var atspiRole [gui.AccessRoleStatusBar + 1]uint32
 
 // atspiRoleName maps AccessRole to AT-SPI2 role name strings
 // used by screen readers.
-var atspiRoleName [gui.AccessRoleToggleButton + 1]string
+var atspiRoleName [gui.AccessRoleStatusBar + 1]string
 
 func init() {
 	atspiRole[gui.AccessRoleNone] = roleInvalid
@@ -90,6 +91,7 @@ func init() {
 	// ROLE_TOGGLE_BUTTON with CHECKED, which Orca reads as "pressed"
 	// (#1483). The constant's name predates the toggle-button role.
 	atspiRole[gui.AccessRoleToggleButton] = roleSwitchTgl
+	atspiRole[gui.AccessRoleStatusBar] = roleStatusBar
 
 	atspiRoleName[gui.AccessRoleNone] = "unknown"
 	atspiRoleName[gui.AccessRoleButton] = "button"
@@ -127,4 +129,5 @@ func init() {
 	atspiRoleName[gui.AccessRoleTree] = "tree"
 	atspiRoleName[gui.AccessRoleTreeItem] = "tree item"
 	atspiRoleName[gui.AccessRoleToggleButton] = "toggle button"
+	atspiRoleName[gui.AccessRoleStatusBar] = "status bar"
 }

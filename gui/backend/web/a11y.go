@@ -90,6 +90,7 @@ var ariaRole = [...]string{
 	gui.AccessRoleTreeItem:     "treeitem",
 	// A toggle button is a button with aria-pressed (applyAttrs).
 	gui.AccessRoleToggleButton: "button",
+	gui.AccessRoleStatusBar:    "status",
 }
 
 func (a *a11yState) init(doc js.Value, callback func(action, index int)) {

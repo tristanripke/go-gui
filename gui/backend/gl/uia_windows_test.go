@@ -98,6 +98,7 @@ func TestUIAControlTypes(t *testing.T) {
 		{gui.AccessRoleRadioButton, uiaCtlRadioButton},
 		{gui.AccessRoleTabItem, uiaCtlTabItem},
 		{gui.AccessRoleHeading, uiaCtlText},
+		{gui.AccessRoleStatusBar, uiaCtlStatusBar},
 		{gui.AccessRoleNone, uiaCtlCustom},
 	}
 	for _, c := range cases {
@@ -106,7 +107,7 @@ func TestUIAControlTypes(t *testing.T) {
 		}
 	}
 	// Every role maps to a known control type; Custom only where meant.
-	for r := gui.AccessRoleButton; r <= gui.AccessRoleToggleButton; r++ {
+	for r := gui.AccessRoleButton; r <= gui.AccessRoleStatusBar; r++ {
 		if uiaControlType(r) == uiaCtlCustom && r != gui.AccessRoleGridCell {
 			t.Errorf("role %d falls through to Custom", r)
 		}

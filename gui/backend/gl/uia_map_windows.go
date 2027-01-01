@@ -30,6 +30,7 @@ const (
 	uiaCtlRadioButton int32 = 50013
 	uiaCtlScrollBar   int32 = 50014
 	uiaCtlSlider      int32 = 50015
+	uiaCtlStatusBar   int32 = 50017
 	uiaCtlTab         int32 = 50018
 	uiaCtlTabItem     int32 = 50019
 	uiaCtlText        int32 = 50020
@@ -109,6 +110,8 @@ func uiaControlType(r gui.AccessRole) int32 {
 		return uiaCtlSlider
 	case gui.AccessRoleSplitter:
 		return uiaCtlSeparator
+	case gui.AccessRoleStatusBar:
+		return uiaCtlStatusBar
 	case gui.AccessRoleTab:
 		return uiaCtlTab
 	case gui.AccessRoleTabItem:
