@@ -3,6 +3,9 @@ package markdown
 import (
 	"strings"
 	"testing"
+
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/text"
 )
 
 // --- mergeFormat ---
@@ -844,5 +847,76 @@ func TestCanMergeRunsDifferentUnderline(t *testing.T) {
 	b := Run{Text: "b", Underline: false}
 	if canMergeRuns(a, b) {
 		t.Error("different underline should not merge")
+	}
+}
+
+func TestSegmentTextPaddingAndForceNewline(t *testing.T) {
+	t.Parallel()
+	src := "hello world"
+	w := &mdWalker{source: []byte(src), sourceStr: src}
+
+	cases := []struct {
+		name string
+		seg  text.Segment
+	}{
+		{"plain", text.Segment{Start: 0, Stop: 5}},
+		{"padded", text.Segment{Start: 6, Stop: 11, Padding: 2}},
+		{"forceNewline", text.Segment{Start: 0, Stop: 5, ForceNewline: true}},
+		{"both", text.Segment{Start: 0, Stop: 5, Padding: 3, ForceNewline: true}},
+	}
+	for _, tc := range cases {
+		want := string(tc.seg.Value(w.source))
+		if got := w.segmentText(tc.seg); got != want {
+			t.Errorf("%s: segmentText = %q, want %q", tc.name, got, want)
+		}
+		code := ast.NewCodeSpan()
+		code.AppendChild(code, ast.NewTextSegment(tc.seg))
+		if got := w.collectText(code); got != want {
+			t.Errorf("%s: collectText = %q, want %q", tc.name, got, want)
+		}
+	}
+}
+
+func TestNeedsSourcePreprocessDecoupling(t *testing.T) {
+	t.Parallel()
+	// Plain prose/code with " =" but no "](" must skip both regex and line scan.
+	if img, lines := needsSourcePreprocess("let x = 1\ny = 2"); img || lines {
+		t.Fatalf("prose with ' =' got (img=%v, lines=%v), want (false, false)", img, lines)
+	}
+	// Image dims without *[ / [^ / $$ should run image-dim replacement without line scan.
+	imgSrc := "See ![pic](a.png =100x50) here."
+	if img, lines := needsSourcePreprocess(imgSrc); !img || lines {
+		t.Fatalf("image dim only got (img=%v, lines=%v), want (true, false)", img, lines)
+	}
+	rewritten, abbrs, fns := scanSource(imgSrc)
+	if rewritten != "See ![pic](a.png#dim=100x50) here." || abbrs != nil || fns != nil {
+		t.Fatalf("scanSource(imgSrc) = (%q, %v, %v)", rewritten, abbrs, fns)
+	}
+	// Abbr/footnote/math triggers line scan without image-dim regex.
+	if img, lines := needsSourcePreprocess("Hello *[A]: B"); img || !lines {
+		t.Fatalf("abbr only got (img=%v, lines=%v), want (false, true)", img, lines)
+	}
+}
+
+func TestMultiByteAbbreviations(t *testing.T) {
+	t.Parallel()
+	matcher := buildAbbrMatcher(map[string]string{
+		"ÜB":  "Überprüfung",
+		"ÜB+": "Überprüfung Plus",
+		"日本語": "Japanese",
+	})
+	if matcher == nil {
+		t.Fatal("buildAbbrMatcher returned nil")
+	}
+	runs := []Run{{Text: "Use ÜB+ and ÜB with 日本語 today."}}
+	got := replaceAbbreviations(runs, matcher)
+	matched := map[string]string{}
+	for _, r := range got {
+		if r.Tooltip != "" {
+			matched[r.Text] = r.Tooltip
+		}
+	}
+	if matched["ÜB+"] != "Überprüfung Plus" || matched["ÜB"] != "Überprüfung" || matched["日本語"] != "Japanese" {
+		t.Fatalf("multi-byte abbreviation tooltips = %+v (runs=%+v)", matched, got)
 	}
 }

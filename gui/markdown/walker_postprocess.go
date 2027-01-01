@@ -18,24 +18,46 @@ func applyRunMatches(runs []Run, match runMatchFunc) []Run {
 	for idx, run := range runs {
 		if run.Format == FormatCode ||
 			run.Link != "" || run.Tooltip != "" ||
-			run.MathID != "" {
+			run.MathID != "" || len(run.Text) == 0 {
 			if result != nil {
 				result = append(result, run)
 			}
 			continue
 		}
-		nr, split := splitRunByMatches(run, match)
-		if !split {
+		t := run.Text
+		start, end, repl, found := match(t, 0, run)
+		if !found {
 			if result != nil {
 				result = append(result, run)
 			}
 			continue
 		}
 		if result == nil {
-			result = make([]Run, 0, len(runs))
+			result = make([]Run, 0, len(runs)+2)
 			result = append(result, runs[:idx]...)
 		}
-		result = append(result, nr...)
+		lastPos := 0
+		for {
+			if start > lastPos {
+				r := run
+				r.Text = t[lastPos:start]
+				result = append(result, r)
+			}
+			result = append(result, repl)
+			lastPos = end
+			if lastPos >= len(t) {
+				break
+			}
+			start, end, repl, found = match(t, lastPos, run)
+			if !found {
+				break
+			}
+		}
+		if lastPos < len(t) {
+			r := run
+			r.Text = t[lastPos:]
+			result = append(result, r)
+		}
 	}
 	if result == nil {
 		return runs
@@ -61,48 +83,6 @@ func applyFootnoteRefs(
 type runMatchFunc func(
 	text string, pos int, base Run,
 ) (start, end int, replacement Run, found bool)
-
-// splitRunByMatches splits a run using match to find and
-// replace substrings. Returns nil, false if no matches.
-func splitRunByMatches(
-	run Run, match runMatchFunc,
-) ([]Run, bool) {
-	t := run.Text
-	if len(t) == 0 {
-		return nil, false
-	}
-	var result []Run
-	pos := 0
-	lastPos := 0
-	split := false
-	for pos < len(t) {
-		start, end, repl, found := match(t, pos, run)
-		if !found {
-			break
-		}
-		if !split {
-			result = make([]Run, 0, 3)
-			split = true
-		}
-		if start > lastPos {
-			r := run
-			r.Text = t[lastPos:start]
-			result = append(result, r)
-		}
-		result = append(result, repl)
-		lastPos = end
-		pos = end
-	}
-	if !split {
-		return nil, false
-	}
-	if lastPos < len(t) {
-		r := run
-		r.Text = t[lastPos:]
-		result = append(result, r)
-	}
-	return result, true
-}
 
 func footnoteMatchFunc(
 	defs map[string]string,
@@ -143,25 +123,50 @@ func footnoteMatchFunc(
 	}
 }
 
+func (m *abbrMatcher) bucketFor(first byte) []abbrEntry {
+	if m.firstMask[first>>6]&(uint64(1)<<(first&63)) == 0 {
+		return nil
+	}
+	// Entries are sorted by (abbr[0] asc, len(abbr) desc).
+	lo, hi := 0, len(m.entries)
+	for lo < hi {
+		mid := lo + (hi-lo)/2
+		if m.entries[mid].abbr[0] < first {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	start := lo
+	for lo < len(m.entries) && m.entries[lo].abbr[0] == first {
+		lo++
+	}
+	return m.entries[start:lo]
+}
+
 func abbrMatchFunc(matcher *abbrMatcher) runMatchFunc {
 	return func(
 		text string, pos int, base Run,
 	) (int, int, Run, bool) {
 		for pos < len(text) {
-			if !matcher.firstChars[text[pos]] {
+			bucket := matcher.bucketFor(text[pos])
+			if len(bucket) == 0 {
 				pos++
 				continue
 			}
-			for _, abbr := range matcher.abbrs {
-				if pos+len(abbr) > len(text) ||
-					text[pos:pos+len(abbr)] != abbr {
+			if !isWordBoundary(text, pos-1) {
+				pos++
+				continue
+			}
+			for i := range bucket {
+				abbr := bucket[i].abbr
+				end := pos + len(abbr)
+				if end > len(text) ||
+					text[pos:end] != abbr ||
+					!isWordBoundary(text, end) {
 					continue
 				}
-				if !isWordBoundary(text, pos-1) ||
-					!isWordBoundary(text, pos+len(abbr)) {
-					continue
-				}
-				return pos, pos + len(abbr), Run{
+				return pos, end, Run{
 					Text:          abbr,
 					Format:        base.Format,
 					Strikethrough: base.Strikethrough,
@@ -169,7 +174,7 @@ func abbrMatchFunc(matcher *abbrMatcher) runMatchFunc {
 					Underline:     base.Underline,
 					Superscript:   base.Superscript,
 					Subscript:     base.Subscript,
-					Tooltip:       matcher.defs[abbr],
+					Tooltip:       bucket[i].def,
 				}, true
 			}
 			pos++
@@ -194,22 +199,31 @@ func buildAbbrMatcher(defs map[string]string) *abbrMatcher {
 	if len(defs) == 0 {
 		return nil
 	}
-	abbrs := make([]string, 0, len(defs))
-	var firstChars [256]bool
-	for k := range defs {
+	entries := make([]abbrEntry, 0, len(defs))
+	var firstMask [4]uint64
+	for k, v := range defs {
 		if len(k) == 0 {
 			continue
 		}
-		abbrs = append(abbrs, k)
-		firstChars[k[0]] = true
+		b := k[0]
+		firstMask[b>>6] |= uint64(1) << (b & 63)
+		entries = append(entries, abbrEntry{abbr: k, def: v})
 	}
-	slices.SortFunc(abbrs, func(a, b string) int {
-		return cmp.Compare(len(b), len(a))
+	if len(entries) == 0 {
+		return nil
+	}
+	slices.SortFunc(entries, func(a, b abbrEntry) int {
+		if c := cmp.Compare(a.abbr[0], b.abbr[0]); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(len(b.abbr), len(a.abbr)); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.abbr, b.abbr)
 	})
 	return &abbrMatcher{
-		abbrs:      abbrs,
-		firstChars: firstChars,
-		defs:       defs,
+		firstMask: firstMask,
+		entries:   entries,
 	}
 }
 
@@ -235,13 +249,25 @@ func mergeAdjacentRuns(runs []Run) []Run {
 	if len(runs) <= 1 {
 		return runs
 	}
-	result := make([]Run, 0, len(runs))
-	cur := runs[0]
+	firstMerge := -1
+	for i := 1; i < len(runs); i++ {
+		if canMergeRuns(runs[i-1], runs[i]) {
+			firstMerge = i
+			break
+		}
+	}
+	if firstMerge < 0 {
+		return runs
+	}
+	result := make([]Run, 0, len(runs)-1)
+	result = append(result, runs[:firstMerge-1]...)
+	cur := runs[firstMerge-1]
 	var sb strings.Builder
 	merging := false
-	for _, r := range runs[1:] {
+	for _, r := range runs[firstMerge:] {
 		if canMergeRuns(cur, r) {
 			if !merging {
+				sb.Grow(len(cur.Text) + len(r.Text))
 				sb.WriteString(cur.Text)
 				merging = true
 			}

@@ -233,9 +233,45 @@ func listCoreFuzzyScore(candidate, query string) int {
 	if len(candidate) == 0 {
 		return -1
 	}
+	// ASCII fast path: falls back to full UTF-8 folding on any non-ASCII byte
+	// in either candidate or query, preserving exact Unicode semantics.
+	if query[0] < utf8.RuneSelf {
+		qi := 0
+		want := query[0]
+		score := 0
+		gap := -1
+		for i := 0; i < len(candidate); i++ {
+			b := candidate[i]
+			if b >= utf8.RuneSelf {
+				return listCoreFuzzyScoreUTF8(candidate[i:], query[qi:], score, gap)
+			}
+			if 'A' <= b && b <= 'Z' {
+				b |= 0x20
+			}
+			if b != want {
+				if gap >= 0 {
+					gap++
+				}
+				continue
+			}
+			score += max(gap, 0)
+			gap = 0
+			qi++
+			if qi == len(query) {
+				return score
+			}
+			want = query[qi]
+			if want >= utf8.RuneSelf {
+				return listCoreFuzzyScoreUTF8(candidate[i+1:], query[qi:], score, gap)
+			}
+		}
+		return -1
+	}
+	return listCoreFuzzyScoreUTF8(candidate, query, 0, -1)
+}
+
+func listCoreFuzzyScoreUTF8(candidate, query string, score, gap int) int {
 	want, n := utf8.DecodeRuneInString(query)
-	score := 0
-	gap := -1 // letters since the last match; -1 before the first
 	for _, r := range candidate {
 		if textfold.Rune(r) != want {
 			if gap >= 0 {
@@ -302,7 +338,13 @@ func listCorePrepareInto(
 ) (listCorePrepared, []listCoreScored) {
 	filtered := filteredDst[:0]
 	if len(query) == 0 {
-		filtered = append(filtered, items...)
+		if cap(filtered) < len(items) {
+			filtered = make([]listCoreItem, len(items))
+			copy(filtered, items)
+		} else {
+			filtered = filtered[:len(items)]
+			copy(filtered, items)
+		}
 	} else {
 		query = textfold.Fold(query)
 		scored := scoredDst[:0]
@@ -326,6 +368,9 @@ func listCorePrepareInto(
 			}
 			return cmp.Compare(a.index, b.index)
 		})
+		if cap(filtered) < len(scored) {
+			filtered = make([]listCoreItem, 0, len(scored))
+		}
 		for i := range scored {
 			idx := scored[i].index
 			if idx >= 0 && idx < len(items) {
@@ -341,6 +386,9 @@ func listCorePrepareInto(
 	}
 
 	ids := idsDst[:0]
+	if cap(ids) < len(filtered) {
+		ids = make([]string, 0, len(filtered))
+	}
 	for i := range filtered {
 		if !filtered[i].isSubheading {
 			ids = append(ids, filtered[i].ID)

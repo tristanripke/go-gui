@@ -10,6 +10,7 @@ import (
 	emast "github.com/yuin/goldmark-emoji/ast"
 	"github.com/yuin/goldmark/ast"
 	east "github.com/yuin/goldmark/extension/ast"
+	"github.com/yuin/goldmark/text"
 )
 
 // collectRuns walks inline children producing flat Run slices.
@@ -71,12 +72,17 @@ func (w *mdWalker) walkInline(
 	}
 }
 
+func (w *mdWalker) segmentText(seg text.Segment) string {
+	if seg.Padding == 0 && !seg.ForceNewline {
+		return w.sourceStr[seg.Start:seg.Stop]
+	}
+	return string(seg.Value(w.source))
+}
+
 func (w *mdWalker) walkText(
 	dst []Run, t *ast.Text, state inlineState,
 ) []Run {
-	seg := t.Segment
-	v := string(seg.Value(w.source))
-	if len(v) > 0 {
+	if v := w.segmentText(t.Segment); len(v) > 0 {
 		dst = append(dst, w.makeRun(v, state))
 	}
 	if t.HardLineBreak() ||
@@ -192,6 +198,13 @@ func (w *mdWalker) makeRun(
 func (w *mdWalker) collectText(node ast.Node) string {
 	if node == nil {
 		return ""
+	}
+	// Common case for inline code spans and simple image alt text:
+	// a single Text child can slice w.sourceStr with zero allocations
+	// when the segment carries no tab padding or forced newline.
+	if fc := node.FirstChild(); fc != nil && fc == node.LastChild() &&
+		fc.Kind() == ast.KindText && !fc.HasChildren() {
+		return w.segmentText(fc.(*ast.Text).Segment)
 	}
 	var sb strings.Builder
 	var local [16]ast.Node

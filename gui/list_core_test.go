@@ -3,6 +3,8 @@ package gui
 import (
 	"math"
 	"testing"
+
+	"github.com/go-gui-org/go-gui/gui/internal/textfold"
 )
 
 // --- listCoreFuzzyScore ---
@@ -426,4 +428,42 @@ func FuzzListCoreFuzzyScore(f *testing.F) {
 			t.Errorf("score should be >= -1, got %d", score)
 		}
 	})
+}
+
+func TestListCoreFuzzyScoreASCIIToUTF8Parity(t *testing.T) {
+	cases := []struct {
+		candidate string
+		query     string
+	}{
+		{"aébc", "ac"},              // non-ASCII gap rune in candidate after ASCII match
+		{"cafÉ latte", "afé"},       // ASCII match then non-ASCII query rune
+		{"Überprüfung", "üf"},       // non-ASCII at query[0]
+		{"éabc", "ac"},              // non-ASCII candidate prefix before first ASCII match
+		{"ASCII→UTF8_Übung", "auü"}, // mixed transitions
+		{"abcé", "abcd"},            // non-match after UTF-8 fallback
+	}
+	for _, tc := range cases {
+		folded := textfold.Fold(tc.query)
+		got := listCoreFuzzyScore(tc.candidate, folded)
+		want := listCoreFuzzyScoreUTF8(tc.candidate, folded, 0, -1)
+		if got != want {
+			t.Errorf("listCoreFuzzyScore(%q, %q) = %d, want UTF-8 ref %d",
+				tc.candidate, tc.query, got, want)
+		}
+	}
+}
+
+func TestListCorePrepareEmptyQueryNoAlias(t *testing.T) {
+	orig := []listCoreItem{
+		{ID: "a", Label: "Alpha"},
+		{ID: "b", Label: "Beta"},
+	}
+	prep := listCorePrepare(orig, "", 0)
+	if len(prep.Items) != 2 {
+		t.Fatalf("len(prep.Items) = %d, want 2", len(prep.Items))
+	}
+	prep.Items[0].Label = "Mutated"
+	if orig[0].Label != "Alpha" {
+		t.Fatalf("listCorePrepare aliased caller slice: orig[0].Label = %q, want Alpha", orig[0].Label)
+	}
 }

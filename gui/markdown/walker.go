@@ -83,6 +83,7 @@ func Parse(source string, hardLineBreaks bool) []Block {
 
 	w := &mdWalker{
 		source:       src,
+		sourceStr:    source,
 		footnoteDefs: footnoteDefs,
 		hardBreaks:   hardLineBreaks,
 	}
@@ -110,6 +111,7 @@ func Parse(source string, hardLineBreaks bool) []Block {
 type mdWalker struct {
 	footnoteDefs map[string]string
 	source       []byte
+	sourceStr    string
 	blocks       []Block
 	bqDepth      int
 	listDepth    int
@@ -128,10 +130,14 @@ type inlineState struct {
 	subscript     bool
 }
 
+type abbrEntry struct {
+	abbr string
+	def  string
+}
+
 type abbrMatcher struct {
-	defs       map[string]string
-	abbrs      []string
-	firstChars [256]bool
+	firstMask [4]uint64
+	entries   []abbrEntry
 }
 
 func (w *mdWalker) walkDocument(doc ast.Node) {
@@ -540,8 +546,22 @@ func (w *mdWalker) walkDefList(node ast.Node) {
 var reImageDims = regexp.MustCompile(
 	`(\]\([^\s)]+) (=\d+x\d+\))`)
 
+func needsSourcePreprocess(source string) (hasImgDim, needsLineScan bool) {
+	hasImgDim = strings.Contains(source, "](") && strings.Contains(source, " =")
+	needsLineScan = strings.Contains(source, "*[") ||
+		strings.Contains(source, "[^") ||
+		strings.Contains(source, "$$")
+	return hasImgDim, needsLineScan
+}
+
 func scanSource(source string) (string, map[string]string, map[string]string) {
-	source = reImageDims.ReplaceAllString(source, "${1}#dim${2}")
+	hasImgDim, needsLineScan := needsSourcePreprocess(source)
+	if hasImgDim {
+		source = reImageDims.ReplaceAllString(source, "${1}#dim${2}")
+	}
+	if !needsLineScan {
+		return source, nil, nil
+	}
 	lines := strings.Split(source, "\n")
 	abbrDefs := map[string]string{}
 	footnoteDefs := map[string]string{}
