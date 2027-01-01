@@ -34,7 +34,9 @@ type ContainerCfg struct {
 	// Color. Nil paints with Color (or Gradient).
 	Shader *Shader
 
-	a11Y *accessInfo
+	a11Y         *accessInfo
+	a11yTextVal  string
+	a11ySetValue func(string, EventCtx)
 
 	// Event handlers. Mouse coordinates in these callbacks are
 	// shape-local. Nothing is consumed for you: a callback that

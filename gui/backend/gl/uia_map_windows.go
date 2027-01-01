@@ -56,6 +56,7 @@ const (
 	ifaceRangeValue
 	ifaceValue
 	ifaceExpandCollapse
+	ifaceText
 	uiaIfaces
 )
 
@@ -192,6 +193,8 @@ func uiaSupports(r gui.AccessRole, iface int) bool {
 	case ifaceExpandCollapse:
 		return r == gui.AccessRoleCombobox || r == gui.AccessRoleDisclosure ||
 			r == gui.AccessRoleTreeItem
+	case ifaceText:
+		return r == gui.AccessRoleTextField || r == gui.AccessRoleTextArea
 	}
 	return false
 }

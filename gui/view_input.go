@@ -414,10 +414,12 @@ func Input(cfg InputCfg) View {
 
 	cfg.A11YLabel = a11yProseLabel(cfg.A11YLabel, cfg.Label)
 	fieldCfg := ContainerCfg{
-		ID:        cfg.ID,
-		Focusable: !cfg.FocusDisabled,
-		A11YRole:  a11yRole,
-		A11YState: a11yState,
+		ID:           cfg.ID,
+		Focusable:    !cfg.FocusDisabled,
+		A11YRole:     a11yRole,
+		A11YState:    a11yState,
+		a11yTextVal:  inputA11YValue(cfg, txt, placeholderActive),
+		a11ySetValue: inputA11YSetter(hcfg, cfg.Disabled),
 		A11YCfg: A11YCfg{
 			A11YLabel:       a11yProseLabel(cfg.A11YLabel, cfg.Placeholder),
 			A11YDescription: cfg.A11YDescription,

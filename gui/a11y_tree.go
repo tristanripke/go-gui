@@ -12,6 +12,8 @@ const (
 	A11yActionDecrement = 2
 	A11yActionConfirm   = 3
 	A11yActionCancel    = 4
+	// exportaudit:keep — accessibility focus action for native backends
+	A11yActionFocus = 5
 )
 
 // A11yNode is a flat accessibility node pushed to the native
@@ -23,12 +25,15 @@ type A11yNode struct {
 	ParentIdx     int
 	ChildrenStart int
 	ChildrenCount int
+	TextSelStart  int
+	TextSelEnd    int
 	X, Y, W, H    float32
 	ValueNum      float32
 	ValueMin      float32
 	ValueMax      float32
 	State         AccessState
 	Role          AccessRole
+	NonFocusable  bool
 }
 
 type liveNode struct {
@@ -101,6 +106,20 @@ func (w *Window) initA11y() {
 				a11yActionCallback(w, action, index)
 			})
 		})
+		if tp, ok := w.nativePlatform.(a11yTextPlatform); ok {
+			tp.A11yInitText(
+				func(index int, text string) {
+					w.QueueCommand(func(*Window) {
+						a11ySetTextCallback(w, index, text)
+					})
+				},
+				func(index, start, end int) {
+					w.QueueCommand(func(*Window) {
+						a11ySetSelectionCallback(w, index, start, end)
+					})
+				},
+			)
+		}
 	}
 }
 
@@ -134,7 +153,8 @@ func (w *Window) syncA11y() {
 	w.a11y.nodes = w.a11y.nodes[:0]
 	w.a11y.liveNodes = w.a11y.liveNodes[:0]
 
-	focusedIdx := a11yCollect(
+	focusedIdx := a11yCollectWindow(
+		w,
 		&w.layout, -1,
 		&w.a11y.nodes,
 		w.FocusID(),
@@ -173,10 +193,22 @@ func a11yCollect(
 	focusID string,
 	live *[]liveNode,
 ) int {
-	return a11yCollectDepth(layout, parentIdx, nodes, focusID, live, false, 0)
+	return a11yCollectWindow(nil, layout, parentIdx, nodes, focusID, live)
+}
+
+func a11yCollectWindow(
+	w *Window,
+	layout *Layout,
+	parentIdx int,
+	nodes *[]A11yNode,
+	focusID string,
+	live *[]liveNode,
+) int {
+	return a11yCollectDepth(w, layout, parentIdx, nodes, focusID, live, false, 0)
 }
 
 func a11yCollectDepth(
+	w *Window,
 	layout *Layout,
 	parentIdx int,
 	nodes *[]A11yNode,
@@ -210,7 +242,7 @@ func a11yCollectDepth(
 	// Skip shapes without a11y role but recurse children.
 	if s.A11YRole == AccessRoleNone {
 		for i := range layout.Children {
-			if fi := a11yCollectDepth(&layout.Children[i], parentIdx, nodes, focusID, live, turned, depth+1); fi >= 0 {
+			if fi := a11yCollectDepth(w, &layout.Children[i], parentIdx, nodes, focusID, live, turned, depth+1); fi >= 0 {
 				focusedIdx = fi
 			}
 		}
@@ -262,20 +294,25 @@ func a11yCollectDepth(
 		}
 	}
 
+	selStart, selEnd := a11yInputSelection(w, s, value)
+
 	*nodes = append(*nodes, A11yNode{
-		Role:        s.A11YRole,
-		State:       state,
-		Label:       label,
-		Value:       value,
-		Description: description,
-		X:           box.X,
-		Y:           box.Y,
-		W:           box.Width,
-		H:           box.Height,
-		ValueNum:    valueNum,
-		ValueMin:    valueMin,
-		ValueMax:    valueMax,
-		ParentIdx:   parentIdx,
+		Role:         s.A11YRole,
+		State:        state,
+		Label:        label,
+		Value:        value,
+		Description:  description,
+		TextSelStart: selStart,
+		TextSelEnd:   selEnd,
+		NonFocusable: !s.canTakeFocus(),
+		X:            box.X,
+		Y:            box.Y,
+		W:            box.Width,
+		H:            box.Height,
+		ValueNum:     valueNum,
+		ValueMin:     valueMin,
+		ValueMax:     valueMax,
+		ParentIdx:    parentIdx,
 	})
 
 	if focusID != "" && s.Focusable && s.idKey() == focusID {
@@ -295,7 +332,7 @@ func a11yCollectDepth(
 	// Process children.
 	childrenStart := len(*nodes)
 	for i := range layout.Children {
-		if fi := a11yCollectDepth(&layout.Children[i], nodeIdx, nodes, focusID, live, turned, depth+1); fi >= 0 {
+		if fi := a11yCollectDepth(w, &layout.Children[i], nodeIdx, nodes, focusID, live, turned, depth+1); fi >= 0 {
 			focusedIdx = fi
 		}
 	}
@@ -308,8 +345,12 @@ func a11yCollectDepth(
 	return focusedIdx
 }
 
-// a11yValueText formats AccessInfo numeric values as text.
+// a11yValueText returns an explicit text value when set, otherwise
+// formats AccessInfo numeric values as text.
 func a11yValueText(info *accessInfo) string {
+	if info.Value != "" {
+		return info.Value
+	}
 	if info.ValueNum == 0 && info.ValueMin == 0 && info.ValueMax == 0 {
 		return ""
 	}
@@ -352,16 +393,27 @@ func a11yActionCallback(w *Window, action, index int) {
 		return
 	}
 	l := a11yFindLayout(&w.layout, index)
-	if l == nil || l.Shape == nil || l.Shape.events == nil {
+	if l == nil || l.Shape == nil {
 		return
 	}
-	ev := l.Shape.events
 	// A disabled widget refuses every action; layoutDisables stamps
 	// Disabled onto every descendant, so this also covers a
 	// disabled ancestor. One check, not one per arm.
 	if l.Shape.Disabled {
 		return
 	}
+	if action == A11yActionFocus {
+		if l.Shape.canTakeFocus() {
+			w.viewState.pointerInput = false
+			w.SetFocus(l.Shape.idKey())
+			w.markLayoutRefresh(refreshA11y)
+		}
+		return
+	}
+	if l.Shape.events == nil {
+		return
+	}
+	ev := l.Shape.events
 	// An assistive technology's action is keyboard use, not a press: the
 	// focus ring shows again (#1720). Set before dispatch, so a handler
 	// that moves focus reads it.

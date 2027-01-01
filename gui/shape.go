@@ -682,6 +682,8 @@ type GradientDef struct {
 type accessInfo struct {
 	Label       string
 	Description string
+	Value       string
+	SetValue    func(string, EventCtx)
 	ValueNum    float32
 	ValueMin    float32
 	ValueMax    float32

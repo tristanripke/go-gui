@@ -26,6 +26,23 @@ TEXT ·uiaSetValueThunk(SB), NOSPLIT|NOFRAME, $0-0
 	MOVD  (R9), R9
 	B     (R9)
 
+// ITextProvider::RangeFromPoint(this, UiaPoint point, out)
+// On Windows ARM64, UiaPoint (two doubles) is an HFA passed in F0, F1;
+// this is in R0 and out is in R1.
+TEXT ·uiaRangeFromPointThunk(SB), NOSPLIT|NOFRAME, $0-0
+	MOVD  R1, R3
+	FMOVD F0, R1
+	FMOVD F1, R2
+	MOVD  $·uiaRangeFromPointCallback(SB), R9
+	MOVD  (R9), R9
+	B     (R9)
+
+// func uiaRangeFromPointThunkAddr() uintptr
+TEXT ·uiaRangeFromPointThunkAddr(SB), NOSPLIT, $0-8
+	MOVD $·uiaRangeFromPointThunk(SB), R0
+	MOVD R0, ret+0(FP)
+	RET
+
 // func uiaThunks() (fromPoint, setValue uintptr)
 TEXT ·uiaThunks(SB), NOSPLIT, $0-16
 	MOVD $·uiaFromPointThunk(SB), R0

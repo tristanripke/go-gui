@@ -16,6 +16,13 @@ func (n *nativePlatform) A11yInit(cb func(action, index int)) {
 	n.b.plat.uia = newUIAProvider(n.b.plat.hwnd, cb)
 }
 
+func (n *nativePlatform) A11yInitText(setText func(index int, text string), setSel func(index, start, end int)) {
+	if n.b == nil || n.b.plat.uia == nil {
+		return
+	}
+	n.b.plat.uia.setTextCallbacks(setText, setSel)
+}
+
 func (n *nativePlatform) A11ySync(nodes []gui.A11yNode, count, focusedIdx int) {
 	if n.b == nil || n.b.plat.uia == nil {
 		return

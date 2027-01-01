@@ -171,7 +171,7 @@ func makeContainerA11Y(c *ContainerCfg, w *Window) *accessInfo {
 		return c.a11Y
 	}
 	info := c.a11yInfo(w, "")
-	if !c.A11YValue.IsSet() {
+	if !c.A11YValue.IsSet() && c.a11yTextVal == "" && c.a11ySetValue == nil {
 		return info
 	}
 	// a11yInfo returns nil when there is no label or description, and a
@@ -180,9 +180,13 @@ func makeContainerA11Y(c *ContainerCfg, w *Window) *accessInfo {
 	if info == nil {
 		info = w.allocAccessInfo(accessInfo{})
 	}
-	info.ValueNum = c.A11YValue.Now
-	info.ValueMin = c.A11YValue.Min
-	info.ValueMax = c.A11YValue.Max
+	if c.A11YValue.IsSet() {
+		info.ValueNum = c.A11YValue.Now
+		info.ValueMin = c.A11YValue.Min
+		info.ValueMax = c.A11YValue.Max
+	}
+	info.Value = c.a11yTextVal
+	info.SetValue = c.a11ySetValue
 	return info
 }
 

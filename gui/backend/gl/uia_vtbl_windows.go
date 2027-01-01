@@ -75,7 +75,7 @@ func property(n *gui.A11yNode, focused bool, id int, v *variant) {
 	case uiaHasKeyboardFocusProperty:
 		*v = boolVariant(focused)
 	case uiaIsKeyboardFocusableProp:
-		*v = boolVariant(focused || uiaFocusable(n.Role))
+		*v = boolVariant(focused || (!n.NonFocusable && uiaFocusable(n.Role)))
 	case uiaIsEnabledProperty:
 		*v = boolVariant(!n.State.Has(gui.AccessStateDisabled))
 	case uiaHelpTextProperty, uiaFullDescriptionProperty:
@@ -99,7 +99,7 @@ func property(n *gui.A11yNode, focused bool, id int, v *variant) {
 	}
 }
 
-//nolint:gocyclo,maintidx // one vtable per interface, built once
+//nolint:gocyclo,cyclop,maintidx // one vtable per interface, built once
 func initUIAVtbls() {
 	cb := syscall.NewCallback
 	unknown := []uintptr{
@@ -257,10 +257,24 @@ func initUIAVtbls() {
 			return out(pp, nil, 0)
 		}),
 		cb(func(this uintptr) uintptr { // SetFocus
-			// go-gui has no focus action; UIA moves Win32 focus to the
-			// window itself.
-			_, hr := alive(this)
-			return hr
+			e, hr := alive(this)
+			if e == nil {
+				return hr
+			}
+			if e == e.p.root {
+				return sOK
+			}
+			n, _, ok := e.p.node(e)
+			if !ok {
+				return uiaElementNotAvailable
+			}
+			if n.State.Has(gui.AccessStateDisabled) {
+				return uiaElementNotEnabled
+			}
+			if n.NonFocusable || !uiaFocusable(n.Role) {
+				return uiaInvalidOperation
+			}
+			return e.p.perform(e, gui.A11yActionFocus)
 		}),
 		cb(func(this, pp uintptr) uintptr { // get_FragmentRoot
 			e, hr := alive(this)
@@ -411,13 +425,12 @@ func initUIAVtbls() {
 	)
 
 	uiaVtbls[ifaceValue] = vtbl(
-		cb(func(this, _ uintptr) uintptr { // SetValue
-			// go-gui has no set-value action: text arrives as keys.
-			_, hr := alive(this)
-			if hr != sOK {
+		cb(func(this, valPtr uintptr) uintptr { // SetValue
+			e, hr := alive(this)
+			if e == nil {
 				return hr
 			}
-			return uiaInvalidOperation
+			return e.p.setTextValue(e, uiaReadUTF16Ptr(valPtr))
 		}),
 		cb(func(this, pp uintptr) uintptr { // get_Value
 			return withNode(this, func(n *gui.A11yNode) uintptr {
@@ -454,6 +467,8 @@ func initUIAVtbls() {
 			})
 		}),
 	)
+
+	initUIATextVtbls(vtbl, alive, withNode)
 }
 
 // supports reports whether QueryInterface hands out an interface. It is

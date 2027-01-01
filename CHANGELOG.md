@@ -10,6 +10,10 @@ and this project adheres to
 
 ### Added
 
+- **Windows UI Automation text pattern (`ITextProvider`, `ITextRangeProvider`,
+  `SetFocus`, `IValueProvider::SetValue`).** Exposed editable `Input` text
+  values, selections, focus requests (`A11yActionFocus`), and text/selection
+  updates to Windows UI Automation without adding fields to `A11YCfg`.
 - **An app can read the reduced-motion setting (#1724).**
   `Window.PrefersReducedMotion` reports whether the system asks for reduced
   motion, so an app can skip or shorten its own animations. It is false with no

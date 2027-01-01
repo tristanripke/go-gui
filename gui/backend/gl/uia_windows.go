@@ -50,6 +50,7 @@ var (
 	pSysFreeString         = oleaut32.NewProc("SysFreeString")
 	pSafeArrayCreateVector = oleaut32.NewProc("SafeArrayCreateVector")
 	pSafeArrayPutElement   = oleaut32.NewProc("SafeArrayPutElement")
+	pSafeArrayDestroy      = oleaut32.NewProc("SafeArrayDestroy")
 
 	pNotifyWinEvent = user32.NewProc("NotifyWinEvent")
 )
@@ -103,8 +104,10 @@ const (
 	uiaIsDialogProperty           = 30174
 
 	// UIA_*EventId.
-	uiaFocusChangedEvent    = 20005
-	uiaElementSelectedEvent = 20012
+	uiaFocusChangedEvent         = 20005
+	uiaElementSelectedEvent      = 20012
+	uiaTextSelectionChangedEvent = 20014
+	uiaTextChangedEvent          = 20015
 
 	structureChildrenInvalidated = 2
 
@@ -126,6 +129,7 @@ var uiaPatternIfaces = map[uintptr]int{
 	10003: ifaceRangeValue,
 	10005: ifaceExpandCollapse,
 	10010: ifaceSelectionItem,
+	10014: ifaceText,
 	10015: ifaceToggle,
 }
 
@@ -142,6 +146,7 @@ var (
 		ifaceRangeValue:     mustGUID("{36dc7aef-33e6-4691-afe1-2be7274b3d33}"),
 		ifaceValue:          mustGUID("{c7935180-6fb3-4201-b174-7df73adbf64a}"),
 		ifaceExpandCollapse: mustGUID("{d847d3a5-cab0-4a98-8c32-ecb45c59ad24}"),
+		ifaceText:           mustGUID("{3589c92c-63f3-4367-99bb-ada653b77cf2}"),
 	}
 )
 
@@ -220,9 +225,11 @@ func uiaOf(this uintptr) *uiaElement { return (*uiaIface)(ptrFromLParam(this)).e
 
 // uiaProvider is what UI Automation sees of one window.
 type uiaProvider struct {
-	hwnd uintptr
-	act  func(action, index int)
-	root *uiaElement
+	hwnd    uintptr
+	act     func(action, index int)
+	setText func(index int, text string)
+	setSel  func(index, start, end int)
+	root    *uiaElement
 
 	mu     sync.Mutex
 	nodes  []gui.A11yNode
@@ -246,6 +253,13 @@ func newUIAProvider(hwnd uintptr, act func(action, index int)) *uiaProvider {
 	p.root = p.newElement(-1)
 	p.links.build(nil)
 	return p
+}
+
+func (p *uiaProvider) setTextCallbacks(setText func(index int, text string), setSel func(index, start, end int)) {
+	p.mu.Lock()
+	p.setText = setText
+	p.setSel = setSel
+	p.mu.Unlock()
 }
 
 func (p *uiaProvider) newElement(idx int) *uiaElement {
@@ -479,6 +493,14 @@ func (p *uiaProvider) diff(e *uiaElement, o, n *gui.A11yNode) {
 	}
 	if uiaSupports(r, ifaceValue) && o.Value != n.Value {
 		prop(uiaValueValueProperty, uiaVal{vt: vtBSTR, s: o.Value}, uiaVal{vt: vtBSTR, s: n.Value})
+	}
+	if uiaSupports(r, ifaceText) {
+		if o.Value != n.Value {
+			p.queue(uiaEvent{e: e, kind: uiaEvAutomation, id: uiaTextChangedEvent})
+		}
+		if o.TextSelStart != n.TextSelStart || o.TextSelEnd != n.TextSelEnd {
+			p.queue(uiaEvent{e: e, kind: uiaEvAutomation, id: uiaTextSelectionChangedEvent})
+		}
 	}
 	if uiaSupports(r, ifaceExpandCollapse) {
 		if before, after := uiaExpandState(o), uiaExpandState(n); before != after {
