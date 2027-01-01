@@ -53,6 +53,7 @@ type entry struct {
 	iconPixmap []sniPixmap
 	menuNodes  []menuNode
 	actionCb   func(string)
+	clickAtCb  func(gui.TrayClickEvent)
 	revision   uint32
 }
 
@@ -126,11 +127,12 @@ func (t *Tray) Create(
 	}
 
 	e := &entry{
-		id:       id,
-		conn:     conn,
-		busName:  busName,
-		tooltip:  cfg.Tooltip,
-		actionCb: actionCb,
+		id:        id,
+		conn:      conn,
+		busName:   busName,
+		tooltip:   cfg.Tooltip,
+		actionCb:  actionCb,
+		clickAtCb: cfg.OnClickAt,
 	}
 
 	if len(cfg.IconPNG) > 0 {
@@ -138,7 +140,9 @@ func (t *Tray) Create(
 			e.iconPixmap = []sniPixmap{px}
 		}
 	}
-	e.menuNodes = buildMenuNodes(cfg.Menu)
+	if cfg.Menu != nil {
+		e.menuNodes = buildMenuNodes(cfg.Menu)
+	}
 
 	// Export D-Bus handlers.
 	sh := &sniHandler{tray: t, entryID: id}
@@ -185,9 +189,14 @@ func (t *Tray) Update(id int, cfg gui.SystemTrayCfg) {
 			e.iconPixmap = []sniPixmap{px}
 		}
 	}
-	e.menuNodes = buildMenuNodes(cfg.Menu)
+	if cfg.Menu != nil {
+		e.menuNodes = buildMenuNodes(cfg.Menu)
+	}
 	if cfg.OnAction != nil {
 		e.actionCb = cfg.OnAction
+	}
+	if cfg.OnClickAt != nil {
+		e.clickAtCb = cfg.OnClickAt
 	}
 	e.revision++
 	rev := e.revision
@@ -327,15 +336,34 @@ func (h *sniHandler) Set(
 }
 
 // Activate handles left-click on the tray icon.
-func (h *sniHandler) Activate(_ int32, _ int32) *dbus.Error {
+func (h *sniHandler) Activate(x int32, y int32) *dbus.Error {
+	h.fireClick(x, y, gui.MouseLeft)
 	return nil
 }
 
 // SecondaryActivate handles middle-click on the tray icon.
 func (h *sniHandler) SecondaryActivate(
-	_ int32, _ int32,
+	x int32, y int32,
 ) *dbus.Error {
+	h.fireClick(x, y, gui.MouseMiddle)
 	return nil
+}
+
+func (h *sniHandler) fireClick(x, y int32, btn gui.MouseButton) {
+	h.tray.mu.Lock()
+	var cb func(gui.TrayClickEvent)
+	if e, ok := h.tray.entries[h.entryID]; ok {
+		cb = e.clickAtCb
+	}
+	h.tray.mu.Unlock()
+	if cb != nil {
+		cb(gui.TrayClickEvent{
+			X:      float32(x),
+			Y:      float32(y),
+			HasPos: x != 0 || y != 0,
+			Button: btn,
+		})
+	}
 }
 
 // Scroll handles scroll on the tray icon.

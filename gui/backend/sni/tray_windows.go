@@ -197,6 +197,7 @@ type entry struct {
 	iconPNG   []byte
 	menuNodes []menuNode
 	actionCb  func(string)
+	clickAtCb func(gui.TrayClickEvent)
 	hIcon     uintptr
 	hMenu     uintptr
 }
@@ -384,8 +385,7 @@ func (t *Tray) wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr
 		event, iconID, x, y := decodeTrayCallback(wParam, lParam)
 		switch event {
 		case ninSelect, ninKeySelect:
-			// Default action: empty action ID.
-			t.fireAction(uintptr(iconID), "")
+			t.fireTrayClick(uintptr(iconID), event, x, y)
 		case wmContextMenu:
 			t.showContextMenu(uintptr(iconID), x, y)
 		}
@@ -429,22 +429,6 @@ func decodeTrayCallback(
 	x = int32(int16(uint16(wParam)))
 	y = int32(int16(uint16(wParam >> 16)))
 	return event, iconID, x, y
-}
-
-func (t *Tray) fireAction(iconID uintptr, actionID string) {
-	t.mu.Lock()
-	var cb func(string)
-	// Icon IDs are 1-based in the Win32 impl (uID starts at 1).
-	for _, e := range t.entries {
-		if uintptr(e.id) == iconID {
-			cb = e.actionCb
-			break
-		}
-	}
-	t.mu.Unlock()
-	if cb != nil {
-		cb(actionID)
-	}
 }
 
 func (t *Tray) fireMenuAction(menuID uint32) {
@@ -570,6 +554,7 @@ func (t *Tray) Create(
 		iconPNG:   slices.Clone(cfg.IconPNG),
 		menuNodes: menuNodes,
 		actionCb:  actionCb,
+		clickAtCb: cfg.OnClickAt,
 		hIcon:     hIcon,
 		hMenu:     hMenu,
 	}
@@ -595,6 +580,9 @@ func (t *Tray) Update(id int, cfg gui.SystemTrayCfg) {
 	if cfg.OnAction != nil {
 		e.actionCb = cfg.OnAction
 	}
+	if cfg.OnClickAt != nil {
+		e.clickAtCb = cfg.OnClickAt
+	}
 
 	var hIcon uintptr
 	if len(cfg.IconPNG) > 0 {
@@ -608,9 +596,12 @@ func (t *Tray) Update(id int, cfg gui.SystemTrayCfg) {
 		}
 	}
 
-	e.menuNodes = buildMenuNodes(cfg.Menu)
-	oldMenu := e.hMenu
-	e.hMenu = buildPopupMenu(e.menuNodes, id)
+	var oldMenu uintptr
+	if cfg.Menu != nil {
+		e.menuNodes = buildMenuNodes(cfg.Menu)
+		oldMenu = e.hMenu
+		e.hMenu = buildPopupMenu(e.menuNodes, id)
+	}
 
 	tip, _ := syscall.UTF16FromString(cfg.Tooltip)
 

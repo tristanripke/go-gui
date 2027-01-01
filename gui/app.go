@@ -477,17 +477,9 @@ func (a *App) SetSystemTray(
 	if np == nil {
 		return nil, errors.New("gui: no native platform")
 	}
-	actionCb := func(id string) {
-		if cfg.OnAction == nil {
-			return
-		}
-		if cur := a.mainWindow(); cur != nil {
-			cur.QueueCommand(func(_ *Window) {
-				cfg.OnAction(id)
-			})
-		} else {
-			cfg.OnAction(id)
-		}
+	actionCb := a.wrapTrayAction(cfg.OnAction)
+	if cfg.OnClickAt != nil {
+		cfg.OnClickAt = a.wrapTrayClickAt(cfg.OnClickAt)
 	}
 	trayID, err := np.CreateSystemTray(cfg, actionCb)
 	if err != nil {
@@ -524,7 +516,40 @@ func (a *App) UpdateSystemTray(
 	if np == nil {
 		return
 	}
+	if cfg.OnAction != nil {
+		cfg.OnAction = a.wrapTrayAction(cfg.OnAction)
+	}
+	if cfg.OnClickAt != nil {
+		cfg.OnClickAt = a.wrapTrayClickAt(cfg.OnClickAt)
+	}
 	np.UpdateSystemTray(h.id, cfg)
+}
+
+func (a *App) wrapTrayAction(fn func(string)) func(string) {
+	return func(id string) {
+		if fn == nil {
+			return
+		}
+		if cur := a.mainWindow(); cur != nil {
+			cur.QueueCommand(func(_ *Window) {
+				fn(id)
+			})
+		} else {
+			fn(id)
+		}
+	}
+}
+
+func (a *App) wrapTrayClickAt(fn func(TrayClickEvent)) func(TrayClickEvent) {
+	return func(ev TrayClickEvent) {
+		if cur := a.mainWindow(); cur != nil {
+			cur.QueueCommand(func(_ *Window) {
+				fn(ev)
+			})
+		} else {
+			fn(ev)
+		}
+	}
 }
 
 // RemoveSystemTray removes a system tray icon. The handle leaves

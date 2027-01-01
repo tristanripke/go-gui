@@ -10,6 +10,14 @@ and this project adheres to
 
 ### Added
 
+- **System tray click coordinates (`SystemTrayCfg.OnClickAt`).** Added
+  `TrayClickEvent` (`X`, `Y`, `HasPos`, `Button`) and `SystemTrayCfg.OnClickAt`
+  so tray icon clicks deliver desktop anchor coordinates on Windows
+  (`NOTIFYICON_VERSION_4`), Linux (SNI `Activate`/`SecondaryActivate`), and
+  macOS (`NSStatusBarButton` frame, flipped to y-down with right-click and
+  Ctrl+click button detection). `UpdateSystemTray` preserves an existing menu
+  when `Menu` is nil and queues replacement `OnAction` callbacks onto the UI
+  thread.
 - **An app can read the reduced-motion setting (#1724).**
   `Window.PrefersReducedMotion` reports whether the system asks for reduced
   motion, so an app can skip or shorten its own animations. It is false with no

@@ -43,6 +43,8 @@ var (
 	mu              sync.Mutex
 	menubarActionCb func(string)
 	trayActionCbs   = map[int]func(string){}
+	trayClickCbs    = map[int]func(gui.TrayClickEvent){}
+	trayMenus       = map[int]objc.ID{}
 
 	// trays holds each tray's NSStatusItem, retained, by tray ID. IDs
 	// start at 1: a menu item's tag is its tray ID, and tag 0 marks a
@@ -145,6 +147,7 @@ var menuTarget = sync.OnceValue(func() objc.ID {
 	cls, err := objc.RegisterClass("GoGuiMenuTarget",
 		objc.GetClass("NSObject"), nil, nil, []objc.MethodDef{
 			{Cmd: sel("menuItemClicked:"), Fn: menuItemClicked},
+			{Cmd: sel("trayButtonClicked:"), Fn: trayButtonClicked},
 			{Cmd: sel("stripSystemEditItems:"), Fn: stripMainMenuEditItems},
 		})
 	if err != nil {
@@ -470,9 +473,12 @@ func configureTray(si objc.ID, trayID int, cfg gui.SystemTrayCfg) {
 	if cfg.Tooltip != "" {
 		button.Send(sel("setToolTip:"), text(cfg.Tooltip))
 	}
-	if len(cfg.Menu) > 0 {
-		si.Send(sel("setMenu:"), buildMenu("", cfg.Menu, trayID))
+	if cfg.OnClickAt != nil {
+		mu.Lock()
+		trayClickCbs[trayID] = cfg.OnClickAt
+		mu.Unlock()
 	}
+	configureTrayClick(si, button, trayID, cfg)
 }
 
 // CreateSystemTray creates a tray icon with menu.
@@ -503,6 +509,9 @@ func CreateSystemTray(
 func UpdateSystemTray(id int, cfg gui.SystemTrayCfg) {
 	mu.Lock()
 	si := trays[id]
+	if si != 0 && cfg.OnAction != nil {
+		trayActionCbs[id] = cfg.OnAction
+	}
 	mu.Unlock()
 	if si == 0 {
 		return
@@ -516,14 +525,23 @@ func UpdateSystemTray(id int, cfg gui.SystemTrayCfg) {
 func RemoveSystemTray(id int) {
 	mu.Lock()
 	si := trays[id]
+	menu := trayMenus[id]
 	delete(trays, id)
 	delete(trayActionCbs, id)
+	delete(trayClickCbs, id)
+	delete(trayMenus, id)
 	mu.Unlock()
-	if si == 0 {
+	if menu == 0 && si == 0 {
 		return
 	}
 	pool := darwinffi.PoolPush()
 	defer darwinffi.PoolPop(pool)
+	if menu != 0 {
+		menu.Send(sel("release"))
+	}
+	if si == 0 {
+		return
+	}
 	class("NSStatusBar").Send(sel("systemStatusBar")).Send(sel("removeStatusItem:"), si)
 	si.Send(sel("release"))
 }
