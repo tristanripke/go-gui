@@ -205,6 +205,9 @@ type platformState struct {
 	// a key press.
 	compose compose
 
+	// Xdnd v5 drag-and-drop state (see drop_x11.go).
+	xdnd x11XdndState
+
 	w   *gui.Window
 	evt gui.Event // reused per event to avoid per-event allocation
 }

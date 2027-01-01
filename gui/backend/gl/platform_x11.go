@@ -305,6 +305,7 @@ func newX11Pick(w *gui.Window, forced *rendererChoice) (*Backend, rendererChoice
 	b.plat.atomClipboard = internAtom(conn, "CLIPBOARD")
 	b.plat.atomTargets = internAtom(conn, "TARGETS")
 	b.plat.atomClipProp = internAtom(conn, "_GOGUI_CLIPBOARD")
+	b.plat.setupXdnd()
 	op, detectable := useXKBExtension(conn)
 	b.plat.xkbOpcode, b.plat.repeatSendsRelease = op, !detectable
 	b.plat.minKeycode = setup.MinKeycode

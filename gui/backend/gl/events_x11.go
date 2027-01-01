@@ -353,10 +353,7 @@ func (b *Backend) dispatchXEvent(ev xgb.Event) {
 		b.propertyChangedX11(e)
 
 	case xproto.ClientMessageEvent:
-		if e.Format == 32 && len(e.Data.Data32) > 0 &&
-			xproto.Atom(e.Data.Data32[0]) == b.plat.wmDelete {
-			gui.DispatchCloseRequest(w)
-		}
+		b.handleClientMessageX11(w, e)
 
 	case xproto.FocusInEvent:
 		if focusRealChange(e.Mode, e.Detail) {
@@ -397,6 +394,9 @@ func (b *Backend) dispatchXEvent(ev xgb.Event) {
 
 	case xproto.SelectionRequestEvent:
 		b.plat.serveSelectionRequest(e)
+
+	case xproto.SelectionNotifyEvent:
+		b.handleXdndSelectionNotify(e)
 
 	case xproto.SelectionClearEvent:
 		// Only the selection actually taken from us is released. Clearing
