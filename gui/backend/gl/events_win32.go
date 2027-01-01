@@ -162,6 +162,9 @@ func dpiChangedBounds(lparam uintptr) (x, y, cx, cy int32, ok bool) {
 //
 // Every other early message goes to DefWindowProc.
 func (b *Backend) routeMessage(msg, wparam, lparam uintptr) (uintptr, bool) {
+	if b.plat.inDragOut {
+		return b.handleDragOutMessage(msg, wparam, lparam)
+	}
 	if b.plat.w != nil {
 		return b.handleMessage(msg, wparam, lparam)
 	}
@@ -170,6 +173,27 @@ func (b *Backend) routeMessage(msg, wparam, lparam uintptr) (uintptr, bool) {
 		return b.ncCalcSize(wparam, lparam)
 	case wmNcActivate:
 		return b.ncActivate(wparam)
+	}
+	return 0, false
+}
+
+// handleDragOutMessage handles the minimal non-reentrant messages safe
+// while OLE DoDragDrop pumps a nested Win32 message loop. All input,
+// focus, resize, capture, and close messages defer to DefWindowProc so
+// DoDragDrop cannot overwrite b.plat.evt or re-enter EventFn/FrameFn.
+func (b *Backend) handleDragOutMessage(msg, wparam, lparam uintptr) (uintptr, bool) {
+	switch msg {
+	case wmPaint:
+		b.paintWin32()
+		return 0, true
+	case wmEraseBkgnd:
+		return 1, true
+	case wmNcCalcSize:
+		return b.ncCalcSize(wparam, lparam)
+	case wmNcActivate:
+		return b.ncActivate(wparam)
+	case wmNcHitTest:
+		return b.hitTestHiddenTitlebar(lparam)
 	}
 	return 0, false
 }

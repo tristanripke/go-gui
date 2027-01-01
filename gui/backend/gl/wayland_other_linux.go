@@ -3,6 +3,7 @@
 package gl
 
 import (
+	"errors"
 	"log"
 	"sync"
 
@@ -55,3 +56,6 @@ func (*wlWindow) titlebarDark(bool)           {}
 func (*wlWindow) imeStart()                   {}
 func (*wlWindow) imeStop()                    {}
 func (*wlWindow) imeSetRect(_, _, _, _ int32) {}
+func (*wlWindow) startFileDrag([]string) error {
+	return errors.ErrUnsupported
+}

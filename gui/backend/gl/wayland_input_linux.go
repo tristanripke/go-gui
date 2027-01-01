@@ -183,7 +183,7 @@ func (s *wlSeat) releasePointer() {
 		s.pointer.DestroyProxy()
 	}
 	s.pointer = wl.Pointer{}
-	s.ptrFocus, s.buttons, s.axis = nil, 0, wlAxisAcc{}
+	s.ptrFocus, s.buttons, s.pressSerial, s.axis = nil, 0, 0, wlAxisAcc{}
 }
 
 func (s *wlSeat) releaseKeyboard() {
@@ -247,7 +247,7 @@ func (s *wlSeat) destroy() {
 // later event reaches it.
 func (s *wlSeat) forget(b *Backend) {
 	if s.ptrFocus == b {
-		s.ptrFocus, s.buttons, s.axis = nil, 0, wlAxisAcc{}
+		s.ptrFocus, s.buttons, s.pressSerial, s.axis = nil, 0, 0, wlAxisAcc{}
 	}
 	if s.kbFocus == b {
 		s.kbFocus = nil
@@ -264,6 +264,7 @@ func (s *wlSeat) forget(b *Backend) {
 func (s *wlSeat) pointerEnter(serial uint32, surface wl.Surface, x, y wl.Fixed) {
 	s.ptrFocus = s.d.wins[surface.Ptr()]
 	s.buttons = 0
+	s.pressSerial = 0
 	s.enterSerial = serial
 	// The cursor over the surface is undefined until set. The run loop
 	// sets the window's cursor; forcing it here covers a window whose
@@ -276,7 +277,7 @@ func (s *wlSeat) pointerLeave(uint32, wl.Surface) {
 	if b := s.ptrFocus; b != nil {
 		b.emit(gui.Event{Type: gui.EventMouseLeave})
 	}
-	s.ptrFocus, s.buttons, s.axis = nil, 0, wlAxisAcc{}
+	s.ptrFocus, s.buttons, s.pressSerial, s.axis = nil, 0, 0, wlAxisAcc{}
 }
 
 func (s *wlSeat) pointerMotion(_ uint32, x, y wl.Fixed) {
@@ -317,6 +318,9 @@ func (s *wlSeat) pointerButton(serial, _ uint32, button, state uint32) {
 		e.Type = gui.EventMouseDown
 	} else {
 		s.buttons &^= bit
+		if s.buttons == 0 {
+			s.pressSerial = 0
+		}
 		e.Type = gui.EventMouseUp
 	}
 	b.emit(e)

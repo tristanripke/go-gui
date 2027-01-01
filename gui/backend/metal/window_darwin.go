@@ -407,6 +407,7 @@ func metalWindowDestroy(w *macWindow) {
 	// A state change still on the main queue must find the window gone,
 	// and the settle timer must not outlive it.
 	w.closed = true
+	clearLastDragEventForWindow(w.id)
 	darwinffi.Class("NSObject").Send(
 		darwinffi.Sel("cancelPreviousPerformRequestsWithTarget:"), w.ns)
 	w.ns.Send(darwinffi.Sel("setDelegate:"), objc.ID(0))

@@ -528,7 +528,7 @@ func injectInterfaces(w *gui.Window, ws *windowState) {
 	w.SetTitleFn(func(t string) {
 		metalWindowSetTitle(ws.window, t)
 	})
-	w.SetNativePlatform(&nativePlatform{window: ws.window})
+	w.SetNativePlatform(&nativePlatform{window: ws.window, w: w})
 	// Queues the first check, which stores the list EventScreensChanged
 	// compares with.
 	gui.DispatchScreensChanged(w)

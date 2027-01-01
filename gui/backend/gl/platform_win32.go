@@ -266,6 +266,10 @@ type platformState struct {
 	// trackingLeave is true while a TrackMouseEvent(TME_LEAVE) request
 	// is pending. WM_MOUSELEAVE consumes it.
 	trackingLeave bool
+	// inDragOut is true while OLE DoDragDrop is running its modal
+	// message loop on this thread. Nested wndProc messages must not
+	// re-enter EventFn/FrameFn or overwrite evt while a drag is active.
+	inDragOut bool
 
 	// IME state. The two buffers are reused across composition messages
 	// so a keystroke costs no allocation; imeRect caches the last caret

@@ -163,7 +163,12 @@ func (b *Backend) dispatchXEvent(ev xgb.Event) {
 	w := b.plat.w
 	switch e := ev.(type) {
 	case xproto.KeyPressEvent:
+		b.plat.recordEventTime(e.Time)
 		pk, sym := b.plat.readPress(e.Detail, e.State)
+		if b.plat.xdndOut.active && (pk.code == gui.KeyEscape || sym == 0xff1b) {
+			b.cancelXdndOutSelection()
+			return
+		}
 		// Detectable autorepeat (useXKBExtension) sends a held key's repeats
 		// as presses with no release between them. Recorded before the input
 		// method: a key it forwards back needs this.
@@ -196,6 +201,7 @@ func (b *Backend) dispatchXEvent(ev xgb.Event) {
 		}
 
 	case xproto.KeyReleaseEvent:
+		b.plat.recordEventTime(e.Time)
 		pk, sym := b.plat.readPress(e.Detail, e.State)
 		b.plat.keysDown[e.Detail] = false
 		if rec := b.plat.pressed[e.Detail]; rec.held {
@@ -224,41 +230,14 @@ func (b *Backend) dispatchXEvent(ev xgb.Event) {
 		})
 
 	case xproto.ButtonPressEvent:
-		switch e.Detail {
-		case 4:
-			b.emitScroll(0, x11ScrollLines, e.EventX, e.EventY, e.State)
-		case 5:
-			b.emitScroll(0, -x11ScrollLines, e.EventX, e.EventY, e.State)
-		case 6:
-			b.emitScroll(x11ScrollLines, 0, e.EventX, e.EventY, e.State)
-		case 7:
-			b.emitScroll(-x11ScrollLines, 0, e.EventX, e.EventY, e.State)
-		default:
-			btn := x11key.MapButton(byte(e.Detail))
-			// Back, forward and other extra buttons send no release
-			// (that case passes 1-3 only), so they are not presses:
-			// recording one would hand button 8 to a later window drag,
-			// and gui drops MouseInvalid anyway (#1098).
-			if btn == gui.MouseInvalid {
-				break
-			}
-			// Remember the press for a later StartWindowDrag /
-			// StartWindowResize, which reports it to the WM.
-			b.plat.pressRootX = e.RootX
-			b.plat.pressRootY = e.RootY
-			b.plat.pressButton = byte(e.Detail)
-			b.plat.havePress = true
-			x, y := b.logicalXY(int32(e.EventX), int32(e.EventY))
-			b.emit(gui.Event{
-				Type:        gui.EventMouseDown,
-				MouseX:      x,
-				MouseY:      y,
-				MouseButton: btn,
-				Modifiers:   b.plat.modifiers(e.State),
-			})
-		}
+		b.plat.recordEventTime(e.Time)
+		b.handleXButtonPress(e)
 
 	case xproto.ButtonReleaseEvent:
+		b.plat.recordEventTime(e.Time)
+		if b.handleXdndOutButtonRelease(byte(e.Detail)) {
+			return
+		}
 		if e.Detail >= 1 && e.Detail <= 3 {
 			x, y := b.logicalXY(int32(e.EventX), int32(e.EventY))
 			b.emit(gui.Event{
@@ -271,6 +250,11 @@ func (b *Backend) dispatchXEvent(ev xgb.Event) {
 		}
 
 	case xproto.MotionNotifyEvent:
+		b.plat.recordEventTime(e.Time)
+		if b.plat.xdndOut.active {
+			b.handleXdndOutMotion(e.RootX, e.RootY)
+			return
+		}
 		x, y := b.logicalXY(int32(e.EventX), int32(e.EventY))
 		dx, dy := b.mouseDelta(x, y)
 		b.emit(gui.Event{
@@ -283,6 +267,7 @@ func (b *Backend) dispatchXEvent(ev xgb.Event) {
 		})
 
 	case xproto.LeaveNotifyEvent:
+		b.plat.recordEventTime(e.Time)
 		// The pointer left the window, so nothing in it may stay hovered
 		// (issue #587).
 		if !pointerRealExit(e.Mode, e.Detail) {
@@ -291,36 +276,7 @@ func (b *Backend) dispatchXEvent(ev xgb.Event) {
 		b.emit(gui.Event{Type: gui.EventMouseLeave})
 
 	case xproto.ConfigureNotifyEvent:
-		// The root window's: RandR sends it for a logical monitor that was
-		// set or deleted (xrandr --setmonitor), with no screen change event.
-		if e.Window == b.plat.root {
-			gui.DispatchScreensChanged(w)
-			return
-		}
-		scaleChanged := b.maybeRescaleDPI()
-		if !b.plat.perMonitorDPI() {
-			// maybeRescaleDPI refreshes the cached root position only
-			// when it tracks per-monitor DPI. Otherwise invalidate here so
-			// the IME caret rect is recomputed against the new position.
-			b.plat.haveLastPos = false
-		}
-		nw, nh := int32(e.Width), int32(e.Height)
-		if !scaleChanged && nw == b.plat.physW && nh == b.plat.physH {
-			// A move only: no frame follows.
-			b.imeResendRect()
-			return
-		}
-		b.plat.physW = nw
-		b.plat.physH = nh
-		b.resizeX11()
-		lw, lh := b.logicalXY(b.physW, b.physH)
-		b.emit(gui.Event{
-			Type:         gui.EventResized,
-			WindowWidth:  int(lw),
-			WindowHeight: int(lh),
-		})
-		w.FrameFn()
-		b.presentX11(w)
+		b.handleXConfigureNotify(e)
 
 	case xproto.UnmapNotifyEvent:
 		// ICCCM iconify unmaps the top-level window: stop asking for
@@ -350,9 +306,13 @@ func (b *Backend) dispatchXEvent(ev xgb.Event) {
 		gui.DispatchScreensChanged(w)
 
 	case xproto.PropertyNotifyEvent:
+		b.plat.recordEventTime(e.Time)
 		b.propertyChangedX11(e)
 
 	case xproto.ClientMessageEvent:
+		if b.handleXdndOutClientMessage(e) {
+			return
+		}
 		if e.Format == 32 && len(e.Data.Data32) > 0 &&
 			xproto.Atom(e.Data.Data32[0]) == b.plat.wmDelete {
 			gui.DispatchCloseRequest(w)
@@ -396,9 +356,15 @@ func (b *Backend) dispatchXEvent(ev xgb.Event) {
 		}
 
 	case xproto.SelectionRequestEvent:
+		if b.plat.serveXdndOutSelectionRequest(e) {
+			return
+		}
 		b.plat.serveSelectionRequest(e)
 
 	case xproto.SelectionClearEvent:
+		if b.handleXdndOutSelectionClear(e.Selection) {
+			return
+		}
 		// Only the selection actually taken from us is released. Clearing
 		// both would make a getClipboard after losing PRIMARY go out to the
 		// server for text we still own.

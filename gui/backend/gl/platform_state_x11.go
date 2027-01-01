@@ -127,8 +127,10 @@ type platformState struct {
 	ownsClipboard bool
 	primaryText   string
 	ownsPrimary   bool
-	clipReadConn  *xgb.Conn     // dedicated connection for reads
-	clipReadWin   xproto.Window // requestor window on clipReadConn
+	clipReadConn  *xgb.Conn        // dedicated connection for reads
+	clipReadWin   xproto.Window    // requestor window on clipReadConn
+	lastEventTime xproto.Timestamp // last non-zero X11 input timestamp
+	xdndOut       xdndOutState     // Xdnd v5 drag-out source state
 
 	// Per-monitor DPI (RandR). root anchors monitor queries; curCrtc is
 	// the CRTC the window currently sits on; lastRootXY caches the last

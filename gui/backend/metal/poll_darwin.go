@@ -158,6 +158,14 @@ var pollState struct {
 	// that started the gesture, and Go only has the coordinates.
 	lastMouseDown objc.ID
 
+	// lastDragEvent is the last mouse-down or mouse-dragged NSEvent, +1,
+	// and lastDragEventWin is the macWindow.id it belonged to. Retained
+	// during metalPollEvent before its autorelease pool pops, used by
+	// StartFileDrag for beginDraggingSessionWithItems:event:source:, and
+	// cleared/released when that window is destroyed.
+	lastDragEvent    objc.ID
+	lastDragEventWin uint32
+
 	// The text queue. A single sendEvent: can fire several
 	// NSTextInputClient callbacks: for CJK, insertText: (the commit) and
 	// then setMarkedText: (a remaining composition). ev is one slot, so
@@ -214,6 +222,41 @@ func resetTextQueue() {
 	ps.ev.typ = metalEventNone
 }
 
+// setLastDragEvent retains event (+1) for StartFileDrag and releases
+// any previously cached drag event. Zero heap allocations.
+func setLastDragEvent(event objc.ID, wid uint32) {
+	if event != 0 {
+		msg(event, sels.retain)
+	}
+	if pollState.lastDragEvent != 0 {
+		msg(pollState.lastDragEvent, sels.release)
+	}
+	pollState.lastDragEvent = event
+	pollState.lastDragEventWin = wid
+}
+
+// clearLastDragEventForWindow releases the cached drag event when wid
+// matches its owning window (or unconditionally when wid == 0).
+func clearLastDragEventForWindow(wid uint32) {
+	if pollState.lastDragEvent != 0 && (wid == 0 || pollState.lastDragEventWin == wid) {
+		msg(pollState.lastDragEvent, sels.release)
+		pollState.lastDragEvent = 0
+		pollState.lastDragEventWin = 0
+	}
+}
+
+// dragEventForWindow returns the cached mouse-down/mouse-dragged NSEvent
+// for wid, or 0 if none is available for that window.
+func dragEventForWindow(wid uint32) objc.ID {
+	if pollState.lastDragEvent == 0 {
+		return 0
+	}
+	if wid != 0 && pollState.lastDragEventWin != 0 && pollState.lastDragEventWin != wid {
+		return 0
+	}
+	return pollState.lastDragEvent
+}
+
 // storeEvent copies what Go reads from event into pollState.ev. It runs
 // for every event and must not allocate (TestStoreEventDoesNotAllocate).
 func storeEvent(event objc.ID, wid uint32) {
@@ -238,12 +281,13 @@ func storeEvent(event objc.ID, wid uint32) {
 
 	switch typ := msg(event, sels.eventType); typ {
 	case nsEventLeftMouseDown, nsEventRightMouseDown, nsEventOtherMouseDown:
-		// Kept for metalWindowStartDrag.
+		// Kept for metalWindowStartDrag and StartFileDrag.
 		msg(event, sels.retain)
 		if pollState.lastMouseDown != 0 {
 			msg(pollState.lastMouseDown, sels.release)
 		}
 		pollState.lastMouseDown = event
+		setLastDragEvent(event, wid)
 		ev.typ = metalEventMouseDown
 		ev.mouseX, ev.mouseY = x, y
 		ev.clickCount = int(msg(event, sels.clickCount))
@@ -251,6 +295,7 @@ func storeEvent(event objc.ID, wid uint32) {
 		ev.mouseButton = mouseButtonOf(event, typ)
 
 	case nsEventLeftMouseUp, nsEventRightMouseUp, nsEventOtherMouseUp:
+		clearLastDragEventForWindow(wid)
 		ev.typ = metalEventMouseUp
 		ev.mouseX, ev.mouseY = x, y
 		ev.modifiers = uint32(msg(event, sels.modifierFlags))
@@ -258,6 +303,9 @@ func storeEvent(event objc.ID, wid uint32) {
 
 	case nsEventMouseMoved, nsEventLeftMouseDragged, nsEventRightMouseDragged,
 		nsEventOtherMouseDragged:
+		if typ != nsEventMouseMoved {
+			setLastDragEvent(event, wid)
+		}
 		ev.typ = metalEventMouseMove
 		ev.mouseX, ev.mouseY = x, y
 		ev.mouseDX = float32(msgF64(event, sels.deltaX))

@@ -17,6 +17,7 @@ type nativePlatform struct {
 	// gui's optional secret-store hook (issue #920).
 	keyring.Platform
 	window *macWindow
+	w      *gui.Window
 }
 
 // --- URI ---

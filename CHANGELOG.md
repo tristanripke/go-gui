@@ -10,6 +10,14 @@ and this project adheres to
 
 ### Added
 
+- **OS file drag-out (`Window.StartFileDrag`).** Apps can start native
+  drag-and-drop sessions carrying local file paths out of a window into external
+  file managers and applications. Implemented cgo-free on Windows (OLE
+  `DoDragDrop` with pure-Go COM `IDropSource`/`IDataObject`/`IEnumFORMATETC`
+  serving `CF_HDROP`), macOS
+  (`NSView.beginDraggingSessionWithItems:event:source:` through purego), Linux
+  Wayland (`wl_data_device.start_drag` with `text/uri-list`), and Linux X11
+  (Xdnd v5 drag source).
 - **An app can read the reduced-motion setting (#1724).**
   `Window.PrefersReducedMotion` reports whether the system asks for reduced
   motion, so an app can skip or shorten its own animations. It is false with no

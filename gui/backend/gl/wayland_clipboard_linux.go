@@ -110,6 +110,9 @@ type wlClip struct {
 	// one of our windows; drops are not supported, so it is only freed.
 	offers map[uintptr]*wlOffer
 	dnd    uintptr
+	// dragSources tracks live outgoing wl_data_source drag sessions so
+	// destroyClip can destroy any that outlive the seat.
+	dragSources map[*wlDragSource]struct{}
 }
 
 // attachSelection gets the seat's selection devices once the managers
@@ -267,6 +270,10 @@ func (s *wlSeat) destroyClip() {
 			c.sel[i].source.Destroy()
 		}
 		c.sel[i] = wlSelection{}
+	}
+	for ds := range c.dragSources {
+		ds.finish()
+		delete(c.dragSources, ds)
 	}
 	for ptr := range c.offers {
 		s.dropOffer(ptr)
