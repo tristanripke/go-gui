@@ -82,6 +82,9 @@ func applyHeroTransition(layout *Layout, w *Window) {
 // stable value instead of dereferencing the animation after unlocking.
 // The map is write-once before the transition is published.
 func (w *Window) getHeroTransition() (float32, map[string]posSnapshot, bool) {
+	if !w.hasHeroTransition.Load() {
+		return 0, nil, false
+	}
 	w.animMu.Lock()
 	defer w.animMu.Unlock()
 	a, ok := w.animations[heroTransitionID]

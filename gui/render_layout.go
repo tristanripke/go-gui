@@ -30,7 +30,9 @@ func renderLayoutDepth(layout *Layout, bgColor Color, clip drawClip, w *Window, 
 	if overMaxDepth(depth) {
 		return
 	}
-	renderOnlyAmend(layout, w)
+	if w.renderOnlyPass {
+		renderOnlyAmend(layout, w)
+	}
 	// The transform bracket opens first, so the view's own fill, its
 	// filter and all its children are drawn through it. Inside, the clip
 	// the parent passed is in the wrong frame, so drawing culls against
@@ -74,7 +76,10 @@ func renderLayoutDepth(layout *Layout, bgColor Color, clip drawClip, w *Window, 
 	}
 
 	renderShape(layout.Shape, bgColor, clip, w)
-	renderLayoutChildren(layout, bgColor, clip, w, depth)
+	if len(layout.Children) > 0 || layout.Shape.Clip || layout.Shape.OverDraw ||
+		layout.Shape.clipContents || layout.Shape.QuarterTurns > 0 {
+		renderLayoutChildren(layout, bgColor, clip, w, depth)
+	}
 	// A group-box title sits on the top or bottom border, in the band
 	// reserved past it, outside the box's content box. So the box draws
 	// it after its children, which the title covers like a legend, and
@@ -387,29 +392,44 @@ func subtreePaintsOut(l *Layout, clipped bool, clip drawClip) bool {
 }
 
 // renderShape dispatches to the type-specific renderer, applying
-// opacity when needed.
+// opacity when needed. The dimmed path is split out so the common
+// full-opacity path avoids defer frame setup on every shape.
 func renderShape(shape *Shape, parentColor Color, clip drawClip, w *Window) {
+	if shape.shapeType == shapeRectangle {
+		if shape.Color.A == 0 && !(shape.SizeBorder > 0) && shape.fx == nil {
+			return
+		}
+		if shape.Opacity < 1.0 {
+			renderShapeDimmed(shape, parentColor, clip, w)
+			return
+		}
+		renderContainer(shape, parentColor, clip, w)
+		return
+	}
 	// Degrade safely if a text-like shape is missing text config.
 	if (shape.shapeType == shapeText || shape.shapeType == shapeRTF) &&
 		shape.TC == nil {
 		return
 	}
-
 	if shape.Opacity < 1.0 {
-		origColor := shape.Color
-		origBorder := shape.ColorBorder
-		shape.Color = shape.Color.WithOpacity(shape.Opacity)
-		shape.ColorBorder = shape.ColorBorder.WithOpacity(shape.Opacity)
-		// Deferred: a panic below must not leave the shape dimmed
-		// for the next frame. Shapes persist in the layout tree.
-		defer func() {
-			shape.Color = origColor
-			shape.ColorBorder = origBorder
-		}()
-		renderShapeInner(shape, parentColor, clip, w)
-	} else {
-		renderShapeInner(shape, parentColor, clip, w)
+		renderShapeDimmed(shape, parentColor, clip, w)
+		return
 	}
+	renderShapeInner(shape, parentColor, clip, w)
+}
+
+func renderShapeDimmed(shape *Shape, parentColor Color, clip drawClip, w *Window) {
+	origColor := shape.Color
+	origBorder := shape.ColorBorder
+	shape.Color = shape.Color.WithOpacity(shape.Opacity)
+	shape.ColorBorder = shape.ColorBorder.WithOpacity(shape.Opacity)
+	// Deferred: a panic below must not leave the shape dimmed
+	// for the next frame. Shapes persist in the layout tree.
+	defer func() {
+		shape.Color = origColor
+		shape.ColorBorder = origBorder
+	}()
+	renderShapeInner(shape, parentColor, clip, w)
 }
 
 // renderShapeInner dispatches to the type-specific renderer after
@@ -422,7 +442,7 @@ func renderShapeInner(shape *Shape, parentColor Color, clip drawClip, w *Window)
 	isCanvas := shape.shapeType == shapeDrawCanvas
 	hasFX := shape.fx != nil && (shape.fx.Gradient != nil ||
 		shape.fx.BorderGradient != nil || shape.fx.Shadow != nil ||
-		shape.fx.Shader != nil)
+		shape.fx.focusRing != nil || shape.fx.Shader != nil)
 
 	isRTF := shape.shapeType == shapeRTF
 

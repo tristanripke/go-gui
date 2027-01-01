@@ -31,8 +31,8 @@ func layoutArrange(layout *Layout, w *Window) []Layout {
 		}
 	}()
 
-	// Set parent pointers.
-	layoutParents(layout, nil)
+	// Set parent pointers and scan optional arrange features in one walk.
+	treeFlags := layoutParentsFlags(layout, nil)
 
 	// Identities were stamped at generation. What is left is the
 	// focusOwner references, which name an ancestor by leaf and so need
@@ -40,7 +40,9 @@ func layoutArrange(layout *Layout, w *Window) []Layout {
 	// the floats are split out because focusKey is read downstream by
 	// every pass — render, hover, focus, IME, spell check — and a float
 	// lifted out of the tree has lost the ancestors the reference names.
-	resolveFocusOwners(layout, w)
+	if treeFlags&arrangeHasFocusOwner != 0 || w.debugStampsChecked() {
+		resolveFocusOwners(layout, w)
+	}
 
 	// Extract floating layouts from main tree.
 	floatingLayouts := w.scratch.takeFloatingLayouts(len(layout.Children))
@@ -52,7 +54,9 @@ func layoutArrange(layout *Layout, w *Window) []Layout {
 	// sorted by Z only after that: floatAttachLayout reads the host's
 	// final position, so a nested float with a lower Z than its host must
 	// not run first.
-	layoutRemoveFloatingLayouts(layout, w, &floatingLayouts)
+	if treeFlags&arrangeHasFloat != 0 {
+		layoutRemoveFloatingLayouts(layout, w, &floatingLayouts)
+	}
 	extracted := len(floatingLayouts)
 
 	// Inject dialog above the app.
@@ -160,7 +164,11 @@ func layoutArrange(layout *Layout, w *Window) []Layout {
 	if w.dialogCfg.visible {
 		dialogIdx = dialogLayerIndex(layouts)
 	}
+	hasInjectedOverlays := len(floatingLayouts) > extracted
 	for i := range slices.Backward(layouts) {
+		if !hasInjectedOverlays && treeFlags&arrangeHasHover == 0 {
+			break
+		}
 		w.viewState.hoverAboveDialog = dialogIdx >= 0 && i > dialogIdx
 		if layoutHover(&layouts[i], w) {
 			break
@@ -170,8 +178,10 @@ func layoutArrange(layout *Layout, w *Window) []Layout {
 	// The resize band wins over any hover cursor (window_client_resize.go).
 	w.applyClientResizeCursor()
 	// Mouse-leave processing: all layers, all shapes.
-	for i := range layouts {
-		layoutMouseLeave(&layouts[i], w)
+	if hasInjectedOverlays || treeFlags&arrangeHasMouseLeave != 0 {
+		for i := range layouts {
+			layoutMouseLeave(&layouts[i], w)
+		}
 	}
 	// Build-time hover state: record what the pointer is over so the
 	// next generation can read it through IsHovered.

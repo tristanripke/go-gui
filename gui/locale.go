@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -480,9 +481,18 @@ func (l Locale) T(key string) string {
 // activeLocale is the app's one locale. CurrentLocale reads it and
 // SetLocale writes it, both under activeLocaleMu.
 var (
-	activeLocaleMu sync.RWMutex
-	activeLocale   = localeDefaults()
+	activeLocaleMu      sync.RWMutex
+	activeLocale        = localeDefaults()
+	activeLocaleTextDir atomic.Uint32 // TextDirection: LTR (1) or RTL (2)
 )
+
+func init() {
+	dir := activeLocale.TextDir
+	if dir != TextDirRTL {
+		dir = TextDirLTR
+	}
+	activeLocaleTextDir.Store(uint32(dir))
+}
 
 // effectiveTextDir resolves the text direction for a shape: its own
 // explicit TextDir, else the nearest ancestor's (Shape.inheritedDir,
@@ -523,9 +533,7 @@ func (w *Window) TextDir() TextDirection {
 // hand-built Locale, never from a bundle) resolves to LTR here,
 // so no caller handles a third case.
 func activeTextDir() TextDirection {
-	activeLocaleMu.RLock()
-	dir := activeLocale.TextDir
-	activeLocaleMu.RUnlock()
+	dir := TextDirection(activeLocaleTextDir.Load())
 	if dir != TextDirRTL {
 		return TextDirLTR
 	}
@@ -539,8 +547,13 @@ func activeTextDir() TextDirection {
 // moment may show both locales; the redraw replaces it.
 func SetLocale(l Locale) {
 	filled := l.withDefaults()
+	dir := filled.TextDir
+	if dir != TextDirRTL {
+		dir = TextDirLTR
+	}
 	activeLocaleMu.Lock()
 	activeLocale = filled
+	activeLocaleTextDir.Store(uint32(dir))
 	activeLocaleMu.Unlock()
 	invalidateAllWindows()
 	notifyLocaleChanged()

@@ -1,6 +1,9 @@
 package gui
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func TestContainerIDScrollAutoAppendsScrollbars(t *testing.T) {
 	v := Column(ContainerCfg{
@@ -48,9 +51,9 @@ func TestContainerNoIDScrollNoScrollbars(t *testing.T) {
 	v := Column(ContainerCfg{
 		Content: []View{Rectangle(RectangleCfg{})},
 	})
-	cv := v.(*containerView)
-	if len(cv.content) != 1 {
-		t.Errorf("expected 1 child, got %d", len(cv.content))
+	layout := v.GenerateLayout(&Window{})
+	if len(layout.Children) != 1 {
+		t.Errorf("expected 1 child, got %d", len(layout.Children))
 	}
 }
 
@@ -187,5 +190,188 @@ func TestGroupBoxInkFallsBackWhenTextColorUnset(t *testing.T) {
 	want := defaultTextStyle.Color.WithOpacity(groupBoxInkAlpha)
 	if got != want {
 		t.Errorf("ink = %v, want fallback %v", got, want)
+	}
+}
+
+// TestSimpleContainerParity guards every field of ContainerCfg via reflection
+// so adding a new ContainerCfg field (such as BorderSides or CornerRadii) can
+// never be silently dropped by simpleContainerView.
+func TestSimpleContainerParity(t *testing.T) {
+	// Fields copied verbatim by simpleContainerView.
+	copied := map[string]bool{
+		"ID": true, "Content": true, "Padding": true, "Spacing": true,
+		"SizeBorder": true, "Radius": true, "Width": true, "Height": true,
+		"MinWidth": true, "MaxWidth": true, "MinHeight": true, "MaxHeight": true,
+		"X": true, "Y": true, "Color": true, "ColorBorder": true,
+		"Sizing": true, "HAlign": true, "VAlign": true, "TextDir": true,
+		"Wrap": true, "Clip": true, "ClipContents": true, "FocusSkip": true,
+		"Disabled": true, "OverDraw": true, "AnimSnap": true, "SnapAsRule": true,
+		"axis": true, "shapeType": true,
+	}
+	// Handled before isSimpleContainer runs in container().
+	preSimple := map[string]bool{
+		"Invisible": true,
+	}
+	// Fields that MUST disqualify isSimpleContainer so full containerView runs.
+	disqualifiers := map[string]func(*ContainerCfg){
+		"ColorFilter":          func(c *ContainerCfg) { c.ColorFilter = &ColorFilter{} },
+		"Shadow":               func(c *ContainerCfg) { c.Shadow = &BoxShadow{BlurRadius: 4} },
+		"Gradient":             func(c *ContainerCfg) { c.Gradient = &GradientDef{} },
+		"BorderGradient":       func(c *ContainerCfg) { c.BorderGradient = &GradientDef{} },
+		"Shader":               func(c *ContainerCfg) { c.Shader = &Shader{} },
+		"a11Y":                 func(c *ContainerCfg) { c.a11Y = &accessInfo{} },
+		"OnClick":              func(c *ContainerCfg) { c.OnClick = func(EventCtx) {} },
+		"OnAnyClick":           func(c *ContainerCfg) { c.OnAnyClick = func(EventCtx) {} },
+		"OnChar":               func(c *ContainerCfg) { c.OnChar = func(EventCtx) {} },
+		"OnKeyDown":            func(c *ContainerCfg) { c.OnKeyDown = func(EventCtx) {} },
+		"OnKeyUp":              func(c *ContainerCfg) { c.OnKeyUp = func(EventCtx) {} },
+		"OnMouseMove":          func(c *ContainerCfg) { c.OnMouseMove = func(EventCtx) {} },
+		"OnMouseDown":          func(c *ContainerCfg) { c.OnMouseDown = func(EventCtx) {} },
+		"OnMouseUp":            func(c *ContainerCfg) { c.OnMouseUp = func(EventCtx) {} },
+		"clickButton":          func(c *ContainerCfg) { c.clickButton = 1 },
+		"amendOnRender":        func(c *ContainerCfg) { c.amendOnRender = true },
+		"hoverStatic":          func(c *ContainerCfg) { c.hoverStatic = true },
+		"floatMinAnchorWidth":  func(c *ContainerCfg) { c.floatMinAnchorWidth = true },
+		"floatWindowFixed":     func(c *ContainerCfg) { c.floatWindowFixed = true },
+		"overflowToAlign":      func(c *ContainerCfg) { c.overflowToAlign = true },
+		"pointerAmend":         func(c *ContainerCfg) { c.pointerAmend = true },
+		"inkScrollX":           func(c *ContainerCfg) { c.inkScrollX = true },
+		"scrollWindow":         func(c *ContainerCfg) { c.scrollWindow = true },
+		"inert":                func(c *ContainerCfg) { c.inert = true },
+		"rowClick":             func(c *ContainerCfg) { c.rowClick = &rowClick{} },
+		"colorDisabled":        func(c *ContainerCfg) { c.colorDisabled = Red },
+		"ClickOnSpace":         func(c *ContainerCfg) { c.ClickOnSpace = true },
+		"ClickOnEnter":         func(c *ContainerCfg) { c.ClickOnEnter = true },
+		"AcceptsTextInput":     func(c *ContainerCfg) { c.AcceptsTextInput = true },
+		"Sound":                func(c *ContainerCfg) { c.Sound = SoundClick },
+		"OnScroll":             func(c *ContainerCfg) { c.OnScroll = func(EventCtx) {} },
+		"OnMouseScroll":        func(c *ContainerCfg) { c.OnMouseScroll = func(EventCtx) {} },
+		"AmendLayout":          func(c *ContainerCfg) { c.AmendLayout = func(EventCtx) {} },
+		"OnHover":              func(c *ContainerCfg) { c.OnHover = func(EventCtx) {} },
+		"Hover":                func(c *ContainerCfg) { c.Hover = HoverStyle{Color: Red} },
+		"OnGesture":            func(c *ContainerCfg) { c.OnGesture = func(EventCtx) {} },
+		"OnFileDrop":           func(c *ContainerCfg) { c.OnFileDrop = func(EventCtx) {} },
+		"OnIMECommit":          func(c *ContainerCfg) { c.OnIMECommit = func(string, EventCtx) {} },
+		"ScrollbarCfgX":        func(c *ContainerCfg) { c.ScrollbarCfgX = &ScrollbarCfg{} },
+		"ScrollbarCfgY":        func(c *ContainerCfg) { c.ScrollbarCfgY = &ScrollbarCfg{} },
+		"Title":                func(c *ContainerCfg) { c.Title = "Box" },
+		"ScrollLinkX":          func(c *ContainerCfg) { c.ScrollLinkX = "s" },
+		"ScrollExtentX":        func(c *ContainerCfg) { c.ScrollExtentX = 100 },
+		"ScrollExtentMin":      func(c *ContainerCfg) { c.ScrollExtentMin = 50 },
+		"FitWidth":             func(c *ContainerCfg) { c.FitWidth = 80 },
+		"fitOverMin":           func(c *ContainerCfg) { c.fitOverMin = true },
+		"A11YLabel":            func(c *ContainerCfg) { c.A11YLabel = "lbl" },
+		"A11YDescription":      func(c *ContainerCfg) { c.A11YDescription = "desc" },
+		"FloatZIndex":          func(c *ContainerCfg) { c.FloatZIndex = 1 },
+		"Opacity":              func(c *ContainerCfg) { c.Opacity = Some[float32](0.5) },
+		"Transform":            func(c *ContainerCfg) { c.Transform = Translate(1, 2) },
+		"TransformFn":          func(c *ContainerCfg) { c.TransformFn = func() Transform { return Transform{} } },
+		"BlurRadius":           func(c *ContainerCfg) { c.BlurRadius = 4 },
+		"Focusable":            func(c *ContainerCfg) { c.Focusable = true },
+		"Scrollable":           func(c *ContainerCfg) { c.Scrollable = true },
+		"DragScroll":           func(c *ContainerCfg) { c.DragScroll = true },
+		"FloatOffsetX":         func(c *ContainerCfg) { c.FloatOffsetX = 4 },
+		"FloatOffsetY":         func(c *ContainerCfg) { c.FloatOffsetY = 4 },
+		"A11YState":            func(c *ContainerCfg) { c.A11YState = AccessStateChecked },
+		"TitleBG":              func(c *ContainerCfg) { c.TitleBG = Red },
+		"TitleCorner":          func(c *ContainerCfg) { c.TitleCorner = TitleCorner(1) },
+		"Overflow":             func(c *ContainerCfg) { c.Overflow = true },
+		"tab":                  func(c *ContainerCfg) { c.tab = &tabOverflowState{} },
+		"ScrollMode":           func(c *ContainerCfg) { c.ScrollMode = ScrollHorizontalOnly },
+		"Hero":                 func(c *ContainerCfg) { c.Hero = true },
+		"Float":                func(c *ContainerCfg) { c.Float = true },
+		"FloatAutoFlip":        func(c *ContainerCfg) { c.FloatAutoFlip = true },
+		"FloatAnchor":          func(c *ContainerCfg) { c.FloatAnchor = FloatTopRight },
+		"FloatTieOff":          func(c *ContainerCfg) { c.FloatTieOff = FloatBottomLeft },
+		"A11YRole":             func(c *ContainerCfg) { c.A11YRole = AccessRoleButton },
+		"A11YValue":            func(c *ContainerCfg) { c.A11YValue = AccessValue{Now: 1, Min: 0, Max: 10} },
+		"scrollbarOrientation": func(c *ContainerCfg) { c.scrollbarOrientation = 1 },
+		"touchDragAxis":        func(c *ContainerCfg) { c.touchDragAxis = 1 },
+	}
+
+	var walkFields func(rt reflect.Type)
+	walkFields = func(rt reflect.Type) {
+		for f := range rt.Fields() {
+			if f.Anonymous && f.Type.Kind() == reflect.Struct {
+				walkFields(f.Type)
+				continue
+			}
+			if copied[f.Name] || preSimple[f.Name] {
+				continue
+			}
+			setFn, ok := disqualifiers[f.Name]
+			if !ok {
+				t.Errorf("ContainerCfg.%s is not accounted for in simpleContainerView or isSimpleContainer", f.Name)
+				continue
+			}
+			var cfg ContainerCfg
+			setFn(&cfg)
+			if isSimpleContainer(&cfg) {
+				t.Errorf("isSimpleContainer returned true when ContainerCfg.%s was set", f.Name)
+			}
+		}
+	}
+	walkFields(reflect.TypeFor[ContainerCfg]())
+
+	// Verify copied fields produce identical Shapes in simpleContainerView vs containerView.
+	cfg := ContainerCfg{
+		ID:           "parity",
+		Padding:      PadAll(6),
+		Spacing:      SpacingPx(4),
+		SizeBorder:   BorderPx(2),
+		Radius:       RadiusPx(8),
+		Width:        120,
+		Height:       80,
+		MinWidth:     40,
+		MaxWidth:     300,
+		MinHeight:    20,
+		MaxHeight:    200,
+		X:            5,
+		Y:            7,
+		Color:        RGB(10, 20, 30),
+		ColorBorder:  RGB(40, 50, 60),
+		Sizing:       FixedFill,
+		HAlign:       HAlignCenter,
+		VAlign:       VAlignMiddle,
+		TextDir:      TextDirRTL,
+		Wrap:         true,
+		Clip:         true,
+		ClipContents: true,
+		FocusSkip:    true,
+		Disabled:     true,
+		OverDraw:     true,
+		AnimSnap:     AnimSnapSize,
+		SnapAsRule:   SnapRuleBoth,
+		axis:         axisLeftToRight,
+		shapeType:    shapeCircle,
+	}
+	v := container(cfg)
+	if _, ok := v.(*simpleContainerView); !ok {
+		t.Fatalf("expected *simpleContainerView, got %T", v)
+	}
+	w1 := &Window{BackingScale: 1}
+	w2 := &Window{BackingScale: 1}
+	gotShape := *v.GenerateLayout(w1).Shape
+	wantShape := buildContainerShape(&cfg, w2)
+	if !reflect.DeepEqual(gotShape, wantShape) {
+		t.Errorf("simpleContainerView shape mismatch:\n got: %+v\nwant: %+v", gotShape, wantShape)
+	}
+}
+
+func TestRenderShapeDimmedFocusRing(t *testing.T) {
+	w := &Window{}
+	shape := &Shape{
+		shapeType: shapeRectangle,
+		Width:     100,
+		Height:    40,
+		Color:     ColorTransparent,
+		Opacity:   0.5,
+		fx: &shapeEffects{
+			focusRing: &BoxShadow{Color: Blue, BlurRadius: 4},
+		},
+	}
+	renderShape(shape, ColorTransparent, drawClip{Width: 200, Height: 200}, w)
+	if len(w.renderers) == 0 {
+		t.Fatal("expected dimmed rectangle with focusRing to emit render commands")
 	}
 }

@@ -45,6 +45,10 @@ type windowAnimation struct {
 	animMu sync.Mutex // guards animations, animViewBound, caretBlinkParked
 	// Active animations keyed by ID.
 	animations map[string]Animation
+	// Lock-free fast-path flags for layout/hero transition presence so
+	// idle frames avoid acquiring animMu twice per layer in layoutPipeline.
+	hasLayoutTransition atomic.Bool
+	hasHeroTransition   atomic.Bool
 	// animTickIDs is animationTick's sorted ID scratch, guarded by animMu.
 	animTickIDs []string
 	// caretBlinkParked is set when the caret blink hit its idle timeout

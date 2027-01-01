@@ -125,6 +125,9 @@ func captureSnapshots(layout *Layout, snapshots map[string]posSnapshot, heroOnly
 // publishes the transition, so handing out the reference is safe — the
 // mutex supplies the happens-before edge and nothing writes it again.
 func (w *Window) getLayoutTransition() (map[string]posSnapshot, float32, bool) {
+	if !w.hasLayoutTransition.Load() {
+		return nil, 0, false
+	}
 	w.animMu.Lock()
 	defer w.animMu.Unlock()
 	a, ok := w.animations[layoutTransitionID]

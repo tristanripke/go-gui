@@ -161,10 +161,10 @@ func TestSelectSubHeaderView(t *testing.T) {
 		},
 	}
 	v := selectSubHeaderView(cfg, "---Section")
-	cv := v.(*containerView)
-	if len(cv.content) != 2 {
+	layout := v.GenerateLayout(&Window{})
+	if len(layout.Children) != 2 {
 		t.Errorf("expected 2 children (header + underline), got %d",
-			len(cv.content))
+			len(layout.Children))
 	}
 }
 

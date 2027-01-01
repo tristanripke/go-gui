@@ -27,14 +27,21 @@ func layoutPipeline(layout *Layout, w *Window) {
 		s.MinWidth = f32Max(s.MinWidth, layout.Parent.Shape.Width)
 	}
 
-	layoutSizes(layout, w)
+	flags := layoutSizesFlags(layout, w)
 	// A container that sizes its own children (Splitter, DockPanel)
 	// does it here: its own size is final, and nothing below it has
 	// been positioned, clamped or scrolled yet (#1214).
-	layoutSizeChildren(layout, w)
+	if w.scratch.viewSizers > 0 {
+		layoutSizeChildren(layout, w)
+		// Subtrees under a layoutSizer were skipped by layoutRotationSwap,
+		// so run all post-size walks conservatively.
+		flags = treeHasAll
+	}
 
 	// Position passes.
-	layoutAdjustScrollOffsets(layout, w)
+	if flags&treeHasScrollable != 0 {
+		layoutAdjustScrollOffsets(layout, w)
+	}
 	// Floats are placed against the part of the window above the soft
 	// keyboard (issue #1109): a dialog centres there, and an auto-flip
 	// dropdown near the keyboard flips up instead of opening under it.
@@ -47,7 +54,10 @@ func layoutPipeline(layout *Layout, w *Window) {
 	// A float's Parent still points at the container it was lifted
 	// from, so a float inside a disabled container starts disabled.
 	// For the main tree Parent is nil and this is false.
-	layoutDisables(layout, ancestorDisabled(layout))
+	ancDis := ancestorDisabled(layout)
+	if ancDis || flags&treeHasDisabled != 0 {
+		layoutDisables(layout, ancDis)
+	}
 	// After the scroll requests above, so a reveal the keyboard asks for
 	// wins over an older programmatic scroll in the same frame, and after
 	// layoutDisables, so a field disabled this frame is not revealed
@@ -58,7 +68,9 @@ func layoutPipeline(layout *Layout, w *Window) {
 	// hooks, which may map the pointer through them (tooltips), and
 	// again after the transitions below move boxes.
 	layoutResolveTransforms(layout, w)
-	layoutAmend(layout, w)
+	if flags&treeHasAmend != 0 {
+		layoutAmend(layout, w)
+	}
 	applyLayoutTransition(layout, w)
 	applyHeroTransition(layout, w)
 	layoutResolveTransforms(layout, w)
@@ -78,24 +90,35 @@ func layoutPipeline(layout *Layout, w *Window) {
 // pipeline runs it on the whole tree and a layoutSizer on each child it
 // pins, so the two run the same passes.
 func layoutSizes(layout *Layout, w *Window) {
+	layoutSizesFlags(layout, w)
+}
+
+func layoutSizesFlags(layout *Layout, w *Window) layoutTreeFlags {
 	// A turned node is a frame of its own: its children are sized in its
 	// un-turned shape. Each frame is sized and swapped first, so the passes
 	// below see the size it keeps and run once (#1643).
-	layoutRotationSwap(layout, w)
-	layoutFrameSizes(layout, w)
+	flags := layoutRotationSwapFlags(layout, w)
+	layoutFrameSizesFlags(layout, w, flags)
+	return flags
 }
 
-// layoutFrameSizes runs the sizing passes on one frame: the tree root, or
+// layoutFrameSizesFlags runs the sizing passes on one frame: the tree root, or
 // the subtree of one turned node. A turned node below the root is already
 // sized and swapped, and the passes leave it as it is.
-func layoutFrameSizes(layout *Layout, w *Window) {
+func layoutFrameSizesFlags(layout *Layout, w *Window, flags layoutTreeFlags) {
 	// Width passes.
 	layoutWidths(layout)
 	w.scratch.beginFillPass()
 	layoutFillWidths(layout, &w.scratch)
-	layoutWrapContainers(layout, w)
-	layoutOverflow(layout, w)
-	layoutWrapText(layout, w)
+	if flags&treeHasWrap != 0 {
+		layoutWrapContainers(layout, w)
+	}
+	if flags&treeHasOverflow != 0 {
+		layoutOverflow(layout, w)
+	}
+	if flags&treeHasTextOrRTF != 0 {
+		layoutWrapText(layout, w)
+	}
 
 	// Height passes.
 	layoutHeights(layout)

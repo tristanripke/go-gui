@@ -294,6 +294,154 @@ func buildContainerShape(cfg *ContainerCfg, w *Window) Shape {
 	return shape
 }
 
+// simpleContainerView is a compact View representation for plain
+// layout containers that carry no events, effects, transforms,
+// scrolling, floats, titles, or accessibility metadata. Packing only
+// the basic geometry/paint fields keeps the heap allocation ~5.5×
+// smaller than containerView (~144 B vs ~784 B) and cuts pointer words
+// scanned by GC from ~35 to 2 (content slice ptr + id string ptr).
+type simpleContainerView struct {
+	content     []View
+	id          string
+	padding     Padding
+	spacing     Spacing
+	sizeBorder  Border
+	radius      Radius
+	width       float32
+	height      float32
+	minWidth    float32
+	maxWidth    float32
+	minHeight   float32
+	maxHeight   float32
+	x           float32
+	y           float32
+	color       Color
+	colorBorder Color
+	sizing      Sizing
+	hAlign      HorizontalAlign
+	vAlign      VerticalAlign
+	textDir     TextDirection
+	animSnap    AnimFlags
+	snapAsRule  SnapRule
+	axis        Axis
+	shapeType   shapeType
+	flags       uint8
+}
+
+const (
+	simpleFlagWrap uint8 = 1 << iota
+	simpleFlagClip
+	simpleFlagClipContents
+	simpleFlagFocusSkip
+	simpleFlagDisabled
+	simpleFlagOverDraw
+)
+
+func containerHasNoEffects(c *ContainerCfg) bool {
+	return c.ColorFilter == nil && c.Shadow == nil && c.Gradient == nil &&
+		c.BorderGradient == nil && c.Shader == nil && c.BlurRadius == 0 &&
+		!c.Opacity.IsSet() && c.TransformFn == nil && c.Transform.IsIdentity() &&
+		!c.colorDisabled.IsSet()
+}
+
+func containerHasNoEvents(c *ContainerCfg) bool {
+	return c.OnClick == nil && c.OnAnyClick == nil && c.OnChar == nil &&
+		c.OnKeyDown == nil && c.OnKeyUp == nil && c.OnMouseMove == nil &&
+		c.OnMouseDown == nil && c.OnMouseUp == nil && c.OnHover == nil &&
+		!c.Hover.isSet() && c.OnGesture == nil && c.OnFileDrop == nil &&
+		c.OnIMECommit == nil && c.OnScroll == nil && c.OnMouseScroll == nil &&
+		c.AmendLayout == nil && c.rowClick == nil && c.tab == nil &&
+		c.clickButton == 0
+}
+
+func containerHasNoA11y(c *ContainerCfg) bool {
+	return c.a11Y == nil &&
+		c.A11YRole == AccessRoleNone && c.A11YState == 0 &&
+		!c.A11YValue.IsSet() && c.A11YLabel == "" && c.A11YDescription == ""
+}
+
+func containerHasNoScrollOrInput(c *ContainerCfg) bool {
+	return c.ScrollLinkX == "" && c.ScrollExtentX == 0 &&
+		c.ScrollExtentMin == 0 && c.FitWidth == 0 && !c.fitOverMin &&
+		c.ScrollbarCfgX == nil && c.ScrollbarCfgY == nil &&
+		c.ScrollMode == 0 && !c.inkScrollX && !c.scrollWindow &&
+		!c.AcceptsTextInput && c.Sound == SoundNone &&
+		!c.ClickOnSpace && !c.ClickOnEnter && !c.amendOnRender &&
+		!c.hoverStatic && !c.pointerAmend && !c.Scrollable &&
+		!c.DragScroll && !c.Overflow && c.scrollbarOrientation == 0 &&
+		c.touchDragAxis == 0
+}
+
+func containerHasNoFloatOrMeta(c *ContainerCfg) bool {
+	return !c.Float && !c.FloatAutoFlip &&
+		c.FloatAnchor == 0 && c.FloatTieOff == 0 &&
+		c.FloatOffsetX == 0 && c.FloatOffsetY == 0 && c.FloatZIndex == 0 &&
+		!c.Hero && !c.Focusable && c.Title == "" &&
+		!c.TitleBG.IsSet() && c.TitleCorner == 0 && !c.inert &&
+		!c.floatMinAnchorWidth && !c.floatWindowFixed && !c.overflowToAlign
+}
+
+func isSimpleContainer(c *ContainerCfg) bool {
+	return containerHasNoEffects(c) &&
+		containerHasNoEvents(c) &&
+		containerHasNoA11y(c) &&
+		containerHasNoScrollOrInput(c) &&
+		containerHasNoFloatOrMeta(c)
+}
+
+func (sv *simpleContainerView) GenerateLayout(w *Window) Layout {
+	d := &defaultContainerStyle
+	st := sv.shapeType
+	if st == shapeNone {
+		st = shapeRectangle
+	}
+	f := sv.flags
+	shape := Shape{
+		shapeType:    st,
+		ID:           sv.id,
+		Axis:         sv.axis,
+		X:            sv.x,
+		Y:            sv.y,
+		Width:        sv.width,
+		MinWidth:     sv.minWidth,
+		MaxWidth:     sv.maxWidth,
+		Height:       sv.height,
+		MinHeight:    sv.minHeight,
+		MaxHeight:    sv.maxHeight,
+		Clip:         f&simpleFlagClip != 0,
+		clipContents: f&simpleFlagClipContents != 0,
+		FocusSkip:    f&simpleFlagFocusSkip != 0,
+		Spacing:      sv.spacing.Or(d.Spacing),
+		Sizing:       sv.sizing,
+		Padding:      sv.padding.Or(d.Padding),
+		HAlign:       sv.hAlign,
+		VAlign:       sv.vAlign,
+		TextDir:      sv.textDir,
+		Radius:       sv.radius.Or(d.Radius),
+		Color:        sv.color,
+		SizeBorder:   sv.sizeBorder.Or(d.SizeBorder),
+		ColorBorder:  sv.colorBorder,
+		Disabled:     f&simpleFlagDisabled != 0,
+		OverDraw:     f&simpleFlagOverDraw != 0,
+		AnimSnap:     sv.animSnap,
+		snapAsRule:   sv.snapAsRule,
+		Wrap:         f&simpleFlagWrap != 0,
+		Opacity:      1.0,
+	}
+	if shape.snapAsRule != SnapRuleNone {
+		snapRuleShape(&shape, w.BackingScale)
+	}
+	warnFixedSizingConflict(w, &shape)
+	applyFixedSizingConstraints(&shape)
+	layout := Layout{
+		Shape: w.allocShape(shape),
+	}
+	if len(sv.content) > 0 {
+		appendChildViews(w, &layout, sv.content)
+	}
+	return layout
+}
+
 // container is the fundamental layout builder. Factory
 // functions (Column, Row, etc.) set axis then delegate here.
 func container(cfg ContainerCfg) View {
@@ -314,6 +462,54 @@ func container(cfg ContainerCfg) View {
 	}
 	if cfg.Invisible { // after the auto-ID branch: a hidden one keeps its count (#1549)
 		return invisibleContainerView()
+	}
+	if isSimpleContainer(&cfg) {
+		var flags uint8
+		if cfg.Wrap {
+			flags |= simpleFlagWrap
+		}
+		if cfg.Clip {
+			flags |= simpleFlagClip
+		}
+		if cfg.ClipContents {
+			flags |= simpleFlagClipContents
+		}
+		if cfg.FocusSkip {
+			flags |= simpleFlagFocusSkip
+		}
+		if cfg.Disabled {
+			flags |= simpleFlagDisabled
+		}
+		if cfg.OverDraw {
+			flags |= simpleFlagOverDraw
+		}
+		return &simpleContainerView{
+			content:     cfg.Content,
+			id:          cfg.ID,
+			padding:     cfg.Padding,
+			spacing:     cfg.Spacing,
+			sizeBorder:  cfg.SizeBorder,
+			radius:      cfg.Radius,
+			width:       cfg.Width,
+			height:      cfg.Height,
+			minWidth:    cfg.MinWidth,
+			maxWidth:    cfg.MaxWidth,
+			minHeight:   cfg.MinHeight,
+			maxHeight:   cfg.MaxHeight,
+			x:           cfg.X,
+			y:           cfg.Y,
+			color:       cfg.Color,
+			colorBorder: cfg.ColorBorder,
+			sizing:      cfg.Sizing,
+			hAlign:      cfg.HAlign,
+			vAlign:      cfg.VAlign,
+			textDir:     cfg.TextDir,
+			animSnap:    cfg.AnimSnap,
+			snapAsRule:  cfg.SnapAsRule,
+			axis:        cfg.axis,
+			shapeType:   cfg.shapeType,
+			flags:       flags,
+		}
 	}
 	// Resolve click handler.
 	if cfg.OnAnyClick != nil {

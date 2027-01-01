@@ -88,6 +88,12 @@ func (w *Window) animationAddLocked(a Animation) {
 		springCarryMotion(sp, w.animations[a.ID()], now)
 	}
 	w.animations[a.ID()] = a
+	switch a.ID() {
+	case layoutTransitionID:
+		w.hasLayoutTransition.Store(true)
+	case heroTransitionID:
+		w.hasHeroTransition.Store(true)
+	}
 	if wasEmpty {
 		w.ensureAnimationLoop()
 		w.animationResume()
@@ -213,6 +219,12 @@ func (w *Window) AnimationRemove(id string) {
 	defer w.animMu.Unlock()
 	delete(w.animations, id)
 	delete(w.animViewBound, id)
+	switch id {
+	case layoutTransitionID:
+		w.hasLayoutTransition.Store(false)
+	case heroTransitionID:
+		w.hasHeroTransition.Store(false)
+	}
 }
 
 func (w *Window) hasAnimationLocked(id string) bool {
@@ -444,6 +456,12 @@ func (w *Window) animationTick(ac *AnimationCommands, stoppedIDs *[]string, dt f
 	for _, id := range *stoppedIDs {
 		delete(w.animations, id)
 		delete(w.animViewBound, id)
+		switch id {
+		case layoutTransitionID:
+			w.hasLayoutTransition.Store(false)
+		case heroTransitionID:
+			w.hasHeroTransition.Store(false)
+		}
 	}
 	idle := len(w.animations) == 0
 	w.animMu.Unlock()

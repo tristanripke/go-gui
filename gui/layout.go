@@ -61,27 +61,58 @@ type Layout struct {
 // TextDir (#1515). It rides this walk because the walk already runs on the
 // main tree and on every injected layer, each frame, before any pass that
 // reads the direction. A root gets Auto, so a re-walk clears a stale stamp.
+// arrangeTreeFlags summarizes optional features found during
+// layoutParents so layoutArrange can skip unused walks in O(1).
+type arrangeTreeFlags uint8
+
+const (
+	arrangeHasFloat arrangeTreeFlags = 1 << iota
+	arrangeHasFocusOwner
+	arrangeHasHover
+	arrangeHasMouseLeave
+)
+
 func layoutParents(layout *Layout, parent *Layout) {
-	layoutParentsDepth(layout, parent, TextDirAuto, 0)
+	layoutParentsFlags(layout, parent)
 }
 
-func layoutParentsDepth(layout *Layout, parent *Layout, inherited TextDirection, depth int) {
+func layoutParentsFlags(layout *Layout, parent *Layout) arrangeTreeFlags {
+	return layoutParentsDepth(layout, parent, TextDirAuto, 0)
+}
+
+func layoutParentsDepth(layout *Layout, parent *Layout, inherited TextDirection, depth int) arrangeTreeFlags {
 	if overMaxDepth(depth) {
-		return
+		return 0
 	}
 	layout.Parent = parent
 	// The direction this node hands down: its own explicit TextDir wins
 	// over the one it inherited, the same rule effectiveTextDir applies.
 	down := inherited
-	if layout.Shape != nil {
-		layout.Shape.inheritedDir = inherited
-		if layout.Shape.TextDir != TextDirAuto {
-			down = layout.Shape.TextDir
+	var flags arrangeTreeFlags
+	if s := layout.Shape; s != nil {
+		s.inheritedDir = inherited
+		if s.TextDir != TextDirAuto {
+			down = s.TextDir
+		}
+		if s.Float {
+			flags |= arrangeHasFloat
+		}
+		if s.focusOwner != "" {
+			flags |= arrangeHasFocusOwner
+		}
+		if ev := s.events; ev != nil {
+			if ev.OnHover != nil || ev.hover.isSet() {
+				flags |= arrangeHasHover
+			}
+			if ev.OnMouseLeave != nil {
+				flags |= arrangeHasMouseLeave
+			}
 		}
 	}
 	for i := range layout.Children {
-		layoutParentsDepth(&layout.Children[i], layout, down, depth+1)
+		flags |= layoutParentsDepth(&layout.Children[i], layout, down, depth+1)
 	}
+	return flags
 }
 
 // layoutDisables walks the Layout and disables children that

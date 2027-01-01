@@ -19,32 +19,78 @@ package gui
 //
 // w may be nil (tests). Then the frame is only swapped: the sizes in it
 // are the ones the test built.
+// layoutTreeFlags summarizes optional features found during
+// layoutRotationSwap so layoutFrameSizes and layoutPipeline can skip
+// full-tree passes in O(1) when no node in the tree uses them.
+type layoutTreeFlags uint8
+
+const (
+	treeHasWrap layoutTreeFlags = 1 << iota
+	treeHasOverflow
+	treeHasTextOrRTF
+	treeHasScrollable
+	treeHasDisabled
+	treeHasAmend
+	treeHasAll = ^layoutTreeFlags(0)
+)
+
 func layoutRotationSwap(layout *Layout, w *Window) {
-	layoutRotationSwapDepth(layout, w, 0)
+	layoutRotationSwapFlags(layout, w)
 }
 
-func layoutRotationSwapDepth(layout *Layout, w *Window, depth int) {
+func layoutRotationSwapFlags(layout *Layout, w *Window) layoutTreeFlags {
+	return layoutRotationSwapDepth(layout, w, 0)
+}
+
+func layoutRotationSwapDepth(layout *Layout, w *Window, depth int) layoutTreeFlags {
 	if overMaxDepth(depth) {
-		return
+		return 0
 	}
-	if axisNoneMeasuresChildren(layout.Shape) {
-		for i := range layout.Children {
-			layoutRotationSwapDepth(&layout.Children[i], w, depth+1)
+	var flags layoutTreeFlags
+	s := layout.Shape
+	if s != nil {
+		if s.Wrap {
+			flags |= treeHasWrap
+		}
+		if s.Overflow {
+			flags |= treeHasOverflow
+		}
+		if s.shapeType == shapeText || s.shapeType == shapeRTF {
+			flags |= treeHasTextOrRTF
+		}
+		if s.Scrollable {
+			flags |= treeHasScrollable
+		}
+		if s.Disabled {
+			flags |= treeHasDisabled
+		}
+		if s.events != nil {
+			if s.events.AmendLayout != nil {
+				flags |= treeHasAmend
+			}
+			if s.events.scrollLinkX != "" {
+				flags |= treeHasScrollable
+			}
 		}
 	}
-	s := layout.Shape
+	if s != nil && axisNoneMeasuresChildren(s) {
+		for i := range layout.Children {
+			flags |= layoutRotationSwapDepth(&layout.Children[i], w, depth+1)
+		}
+	}
 	// A rigid node is done already: the same tree went through this pass
 	// before, and a second swap would turn it back.
 	if !s.quarterTurned() || s.rigid {
-		return
+		return flags
 	}
 	if w != nil {
-		layoutFrameSizes(layout, w)
+		layoutFrameSizesFlags(layout, w, flags)
 	}
 	s.Width, s.Height = s.Height, s.Width
 	s.MinWidth, s.MinHeight = s.MinHeight, s.MinWidth
 	s.MaxWidth, s.MaxHeight = s.MaxHeight, s.MaxWidth
 	s.rigid = true
+	return flags
 }
 
 // quarterTurned reports whether the shape is turned by 90° or 270°,

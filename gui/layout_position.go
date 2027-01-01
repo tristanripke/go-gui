@@ -19,6 +19,10 @@ func layoutPositionsDepth(layout *Layout, offsetX, offsetY float32, w *Window, d
 		layout.Shape.Clip = true
 	}
 
+	if len(layout.Children) == 0 {
+		return
+	}
+
 	isRTL := effectiveTextDir(layout.Shape) == TextDirRTL
 
 	if axis == axisGrid {
@@ -315,7 +319,16 @@ func layoutSetShapeClipsDepth(layout *Layout, clip drawClip, depth int) {
 	} else {
 		layout.Shape.shapeClip = drawClip{}
 	}
+	if len(layout.Children) == 0 {
+		return
+	}
 	childClip := layout.Shape.shapeClip
+	if !layout.Shape.Clip && layout.Shape.QuarterTurns == 0 {
+		for i := range layout.Children {
+			layoutSetShapeClipsDepth(&layout.Children[i], childClip, depth+1)
+		}
+		return
+	}
 	// OverDraw children (scrollbars) sit in the padding band at the
 	// container's edge, so they keep the uninset rect. Read from the
 	// shape, not from childClip, which the inset below rebinds.
