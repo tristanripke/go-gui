@@ -1189,7 +1189,7 @@ func TestLayoutWrapRTFSkipsNonFiniteWidth(t *testing.T) {
 	}
 	if _, ok := w.viewState.rtfLayoutCache[rtfLayoutCacheKey(
 		rtfRunsKey(&rt), rtfStyleKey(shape.TC.rtf.rTFBaseStyle),
-		rtfMathStateKey(&rt, nil), 0, 0, 0)]; ok {
+		rtfMathStateKey(&rt, nil), 0, 0, 0, false)]; ok {
 		t.Error("a NaN width poisoned the zero-width cache key")
 	}
 }

@@ -99,6 +99,11 @@ func fnvTextStyle(h uint64, s TextStyle) uint64 {
 	} else {
 		h = Fnv64Byte(h, 0)
 	}
+	if s.BreakWord {
+		h = Fnv64Byte(h, 1)
+	} else {
+		h = Fnv64Byte(h, 0)
+	}
 	h = fnvFontFeatures(h, s.Features)
 	h = Fnv64Byte(h, fnvUnitSep)
 	return h

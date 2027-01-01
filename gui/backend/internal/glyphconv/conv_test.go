@@ -284,3 +284,22 @@ func TestGuiTextConfigFromRenderStyled(t *testing.T) {
 		t.Errorf("Block: got %+v, want wrap 120", gc.Block)
 	}
 }
+
+func TestBreakWordMapsToWrapWordChar(t *testing.T) {
+	t.Parallel()
+	if got := WrapMode(gui.TextStyle{}); got != glyph.WrapWord {
+		t.Errorf("WrapMode(default) = %v, want WrapWord", got)
+	}
+	if got := WrapMode(gui.TextStyle{BreakWord: true}); got != glyph.WrapWordChar {
+		t.Errorf("WrapMode(BreakWord) = %v, want WrapWordChar", got)
+	}
+
+	style := gui.TextStyle{Family: "Sans", Size: 14, BreakWord: true}
+	if got := GuiStyleToGlyphConfig(style).Block.Wrap; got != glyph.WrapWordChar {
+		t.Errorf("GuiStyleToGlyphConfig.Block.Wrap = %v, want WrapWordChar", got)
+	}
+	gc := GuiTextConfigFromRender(&gui.RenderCmd{TextStylePtr: &style, W: 100})
+	if gc.Block.Wrap != glyph.WrapWordChar || gc.Block.Width != 100 {
+		t.Errorf("GuiTextConfigFromRender Block = %+v, want WrapWordChar width 100", gc.Block)
+	}
+}

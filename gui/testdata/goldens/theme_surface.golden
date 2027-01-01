@@ -1,6 +1,7 @@
 TextStyle.AffineTransform *glyph.AffineTransform
 TextStyle.Align gui.TextAlignment
 TextStyle.BgColor gui.Color
+TextStyle.BreakWord bool
 TextStyle.CellHeight float32
 TextStyle.CellWidth float32
 TextStyle.Color gui.Color

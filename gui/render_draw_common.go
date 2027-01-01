@@ -148,7 +148,11 @@ func DrawTextTransformed(
 		}
 	}
 	if r.W > 0 {
-		cfg.Block.Wrap = glyph.WrapWord
+		if r.TextStylePtr != nil && r.TextStylePtr.BreakWord {
+			cfg.Block.Wrap = glyph.WrapWordChar
+		} else {
+			cfg.Block.Wrap = glyph.WrapWord
+		}
 		cfg.Block.Width = r.W
 	}
 	layout, err := textSys.LayoutTextCached(r.Text, cfg)

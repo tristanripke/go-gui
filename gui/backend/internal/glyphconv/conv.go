@@ -6,6 +6,15 @@ import (
 	"github.com/go-gui-org/go-gui/gui"
 )
 
+// WrapMode returns glyph.WrapWordChar when s.BreakWord is enabled,
+// otherwise glyph.WrapWord.
+func WrapMode(s gui.TextStyle) glyph.WrapMode {
+	if s.BreakWord {
+		return glyph.WrapWordChar
+	}
+	return glyph.WrapWord
+}
+
 // GuiTextConfigFromRender builds the glyph.TextConfig for a plain
 // RenderText command: the rich style when TextStylePtr is set, the flat
 // FontName/Size/Color fallback otherwise, and the wrap-width override
@@ -32,7 +41,11 @@ func GuiTextConfigFromRender(r *gui.RenderCmd) glyph.TextConfig {
 		}
 	}
 	if r.W > 0 {
-		cfg.Block.Wrap = glyph.WrapWord
+		if r.TextStylePtr != nil {
+			cfg.Block.Wrap = WrapMode(*r.TextStylePtr)
+		} else {
+			cfg.Block.Wrap = glyph.WrapWord
+		}
 		cfg.Block.Width = r.W
 	}
 	return cfg
@@ -70,7 +83,7 @@ func GuiStyleToGlyphConfig(s gui.TextStyle) glyph.TextConfig {
 		},
 		Block: glyph.BlockStyle{
 			Align:       align,
-			Wrap:        glyph.WrapWord,
+			Wrap:        WrapMode(s),
 			Width:       -1,
 			LineSpacing: s.LineSpacing,
 		},

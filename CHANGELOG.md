@@ -10,6 +10,12 @@ and this project adheres to
 
 ### Added
 
+- **Word-break wrapping via `TextStyle.BreakWord`.** Setting `BreakWord: true`
+  on a `TextStyle` enables CSS `overflow-wrap: break-word` behavior
+  (`glyph.WrapWordChar`) across `Text`, `RTF`, and all rendering backends: lines
+  still break at word boundaries whenever possible, falling back to character
+  boundaries when a single unbroken token (such as a long URL or file path)
+  exceeds the container width.
 - **An app can read the reduced-motion setting (#1724).**
   `Window.PrefersReducedMotion` reports whether the system asks for reduced
   motion, so an app can skip or shorten its own animations. It is false with no

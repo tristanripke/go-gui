@@ -404,3 +404,36 @@ func TestEllipsizeMeasurerBudget(t *testing.T) {
 		t.Errorf("giant cluster cut %q, want the ellipsis alone", got)
 	}
 }
+
+func TestTextStyleBreakWordHashMergeAndRTF(t *testing.T) {
+	plain := TextStyle{Family: "Sans", Size: 14}
+	bw := TextStyle{Family: "Sans", Size: 14, BreakWord: true}
+
+	if textLayoutStyleEqual(plain, bw) {
+		t.Error("BreakWord must distinguish textLayoutStyleEqual")
+	}
+	if textStyleShapingHash(plain) == textStyleShapingHash(bw) {
+		t.Error("BreakWord must distinguish textStyleShapingHash")
+	}
+	if fnvTextStyle(Fnv64Offset, plain) == fnvTextStyle(Fnv64Offset, bw) {
+		t.Error("BreakWord must distinguish fnvTextStyle")
+	}
+	if rtfLayoutCacheKey(1, 2, 3, 100, 0, 0, false) == rtfLayoutCacheKey(1, 2, 3, 100, 0, 0, true) {
+		t.Error("BreakWord must distinguish rtfLayoutCacheKey")
+	}
+	if merged := mergeTextStyle(TextStyle{Size: 16}, bw); !merged.BreakWord {
+		t.Error("mergeTextStyle should inherit fallback.BreakWord")
+	}
+
+	w := &Window{}
+	rtfLayout := generateViewLayout(RTF(RTFCfg{
+		Mode: TextModeWrap,
+		RichText: RichText{
+			Runs: []RichTextRun{{Text: "https://example.com/unbroken", Style: bw}},
+		},
+	}), w)
+	if rtfLayout.Shape == nil || rtfLayout.Shape.TC == nil || rtfLayout.Shape.TC.rtf == nil ||
+		!rtfLayout.Shape.TC.rtf.rTFBreakWord {
+		t.Fatal("RTF run BreakWord did not propagate to shapeRichText.rTFBreakWord")
+	}
+}

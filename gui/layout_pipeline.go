@@ -423,9 +423,23 @@ const (
 // zero width bits, which collide with nothing because the wrap walk
 // (layoutWrapTextWalkDepth) drops any shape whose width is not
 // finite and positive before layoutWrapRTF ever builds a key.
+// rtfHasBreakWord reports whether an RTF block opts into character-level
+// fallback wrapping via its base style or any run style.
+func rtfHasBreakWord(base *TextStyle, runs []RichTextRun) bool {
+	if base != nil && base.BreakWord {
+		return true
+	}
+	for i := range runs {
+		if runs[i].Style.BreakWord {
+			return true
+		}
+	}
+	return false
+}
+
 func rtfLayoutCacheKey(
 	contentKey, styleKey, mathKey uint64,
-	widthBits uint32, indent, spacing float32,
+	widthBits uint32, indent, spacing float32, breakWord bool,
 ) uint64 {
 	key := Fnv64Offset
 	key = fnvU64(key, contentKey)
@@ -434,6 +448,11 @@ func rtfLayoutCacheKey(
 	key = fnvU64(key, uint64(widthBits))
 	key = fnvU64(key, uint64(normFloat32Bits(indent)))
 	key = fnvU64(key, uint64(normFloat32Bits(spacing)))
+	if breakWord {
+		key = Fnv64Byte(key, 1)
+	} else {
+		key = Fnv64Byte(key, 0)
+	}
 	return key
 }
 
@@ -527,7 +546,7 @@ func layoutWrapRTF(shape *Shape, tc *ShapeTextConfig, w *Window) {
 		rtfStyleKey(tc.rtf.rTFBaseStyle),
 		rtfMathStateKey(tc.rtf.rTFRuns, w.viewState.diagramCache),
 		uint32(normFloat32Bits(shape.Width)),
-		-tc.rtf.hangingIndent, tc.rtf.rTFLineSpacing)
+		-tc.rtf.hangingIndent, tc.rtf.rTFLineSpacing, tc.rtf.rTFBreakWord)
 
 	// Check cross-frame cache.
 	if cached, ok := rtfLayoutCacheFetch(w, cacheKey); ok {
@@ -558,10 +577,14 @@ func layoutWrapRTF(shape *Shape, tc *ShapeTextConfig, w *Window) {
 			w.viewState.diagramCache)
 		tc.rtf.rtfMathHashes = mh
 	}
+	wrapMode := glyph.WrapWord
+	if tc.rtf.rTFBreakWord {
+		wrapMode = glyph.WrapWordChar
+	}
 	cfg := glyph.TextConfig{
 		Style: tc.rtf.rTFBaseStyle,
 		Block: glyph.BlockStyle{
-			Wrap:        glyph.WrapWord,
+			Wrap:        wrapMode,
 			Width:       shape.Width,
 			Indent:      -tc.rtf.hangingIndent,
 			LineSpacing: tc.rtf.rTFLineSpacing,

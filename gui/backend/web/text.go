@@ -75,7 +75,7 @@ func (tm *textMeasurer) LayoutText(
 	cfg := glyphconv.GuiStyleToGlyphConfig(style)
 	if wrapWidth > 0 {
 		cfg.Block.Width = wrapWidth
-		cfg.Block.Wrap = glyph.WrapWord
+		cfg.Block.Wrap = glyphconv.WrapMode(style)
 	} else if wrapWidth < 0 {
 		cfg.Block.Width = -wrapWidth
 		cfg.Block.Wrap = glyph.WrapNone

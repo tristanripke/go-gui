@@ -145,7 +145,7 @@ func rtfNonWrapLayout(
 		rtfRunsKey(&v.RichText),
 		rtfStyleKey(baseStyle),
 		rtfMathStateKey(&v.RichText, w.viewState.diagramCache),
-		0, -v.HangingIndent, lineSpacing)
+		0, -v.HangingIndent, lineSpacing, false)
 	if cached, ok := rtfLayoutCacheFetch(w, key); ok {
 		return cached
 	}
@@ -179,8 +179,9 @@ func (v *rtfView) GenerateLayout(w *Window) Layout {
 	vgRT, mathHashes := v.RichText.toGlyphRichTextWithMath(
 		w.viewState.diagramCache)
 
-	// Determine base style. LineSpacing lives on glyph's BlockStyle,
-	// not glyph.TextStyle, so ToGlyphStyle drops it; carry it here.
+	// Determine base style. LineSpacing and BreakWord live on glyph's
+	// BlockStyle, not glyph.TextStyle, so ToGlyphStyle drops them; carry
+	// them here.
 	var baseStyle glyph.TextStyle
 	var lineSpacing float32
 	if v.BaseTextStyle != nil {
@@ -190,6 +191,7 @@ func (v *rtfView) GenerateLayout(w *Window) Layout {
 		baseStyle = vgRT.Runs[0].Style
 		lineSpacing = v.RichText.Runs[0].Style.LineSpacing
 	}
+	breakWord := rtfHasBreakWord(v.BaseTextStyle, v.RichText.Runs)
 
 	// For wrapped modes, skip the initial LayoutRichText — Width is
 	// overridden by Fill sizing and Height by layoutWrapRTF. The
@@ -265,6 +267,7 @@ func (v *rtfView) GenerateLayout(w *Window) Layout {
 			hangingIndent:      v.HangingIndent,
 			rTFBaseStyle:       baseStyle,
 			rTFLineSpacing:     lineSpacing,
+			rTFBreakWord:       breakWord,
 			rTFLayout:          rtfLayout,
 			rTFRuns:            &v.RichText,
 			rTFFlatText:        flatText,

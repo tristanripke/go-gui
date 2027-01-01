@@ -88,6 +88,10 @@ type TextStyle struct {
 	// U+2580–259F instead of the built-in procedural rasterizer.
 	NoBuiltinBoxGlyphs bool
 	Strikethrough      bool
+	// BreakWord allows wrapping inside a word when a single word exceeds
+	// the wrap width (CSS overflow-wrap: break-word; glyph.WrapWordChar).
+	// Word boundaries are still preferred whenever a word fits on its own line.
+	BreakWord bool
 	// disabledRole marks a style whose Color already expresses the
 	// disabled state, because it came from Theme.TextStyleDisabled.
 	//
@@ -214,6 +218,7 @@ func mergeTextStyle(s, fallback TextStyle) TextStyle {
 	}
 	s.Underline = s.Underline || fallback.Underline
 	s.Strikethrough = s.Strikethrough || fallback.Strikethrough
+	s.BreakWord = s.BreakWord || fallback.BreakWord
 	s.NoBuiltinBoxGlyphs = s.NoBuiltinBoxGlyphs ||
 		fallback.NoBuiltinBoxGlyphs
 	return s

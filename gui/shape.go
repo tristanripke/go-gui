@@ -579,6 +579,7 @@ type shapeRichText struct {
 	rtfMathHashes      []int64         // cache keys per inline math object
 	rTFBaseStyle       glyph.TextStyle
 	rTFLineSpacing     float32 // gui LineSpacing; glyph.TextStyle drops it, so carried separately for BlockStyle
+	rTFBreakWord       bool    // gui TextStyle.BreakWord; maps to glyph.WrapWordChar in BlockStyle
 	hangingIndent      float32
 	markdownID         string // non-empty when this RTF block belongs to a markdown widget
 	markdownBlockStart uint32 // rune offset of this block within the markdown flat text

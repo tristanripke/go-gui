@@ -430,9 +430,9 @@ func textStyleShapingHash(s TextStyle) uint64 {
 	h.u64(uint64(s.Align))
 	var bits uint64
 	for i, b := range [...]bool{s.Underline, s.NoBuiltinBoxGlyphs,
-		s.Strikethrough, s.disabledRole, s.glyphRole, s.defaultedColor,
-		s.BgColor.A > 0, s.StrokeColor.A > 0, s.Gradient != nil,
-		s.Features != nil} {
+		s.Strikethrough, s.BreakWord, s.disabledRole, s.glyphRole,
+		s.defaultedColor, s.BgColor.A > 0, s.StrokeColor.A > 0,
+		s.Gradient != nil, s.Features != nil} {
 		if b {
 			bits |= 1 << i
 		}
