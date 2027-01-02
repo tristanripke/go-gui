@@ -6,7 +6,13 @@ import (
 	"unsafe"
 
 	"github.com/go-gui-org/go-gui/gui"
+	"github.com/go-gui-org/go-gui/gui/backend/internal/devscale"
 	"golang.org/x/sys/windows"
+)
+
+var (
+	dpiForSystemFunc = dpiForSystem
+	dpiForWindowFunc = dpiForWindow
 )
 
 var (
@@ -226,6 +232,25 @@ func trackSizeFor(limits gui.SizeLimits, style uintptr, dpi uint32, scale float3
 		maxTrack.y = int32(phys.MaxH) + frameH
 	}
 	return minTrack, maxTrack
+}
+
+// initialWindowMetrics computes the outer window size and min/max track
+// limits for a logical client area of width×height at dpi.
+func initialWindowMetrics(
+	cfg gui.WindowCfg, width, height int, style uintptr, dpi uint32,
+) (winW, winH int32, minTrack, maxTrack pointL) {
+	// GOGUI_DEVICE_SCALE sizes the client area for the override, so the
+	// window keeps its logical size (#971).
+	scale := devscale.Apply(float32(dpi) / 96.0)
+	rc := rectW{0, 0, clientExtent(width, scale), clientExtent(height, scale)}
+	pAdjustRectDpi.Call(uintptr(unsafe.Pointer(&rc)), style, 0, 0, uintptr(dpi))
+	var topFrame int32
+	winW, winH, topFrame = outerSize(cfg, rc)
+	// Resize bounds share the initial size's style, DPI and scale.
+	limits := gui.WindowSizeLimits(cfg)
+	minTrack, maxTrack = trackSizeFor(limits, style, dpi, scale)
+	minTrack, maxTrack = dropTopFrame(minTrack, topFrame), dropTopFrame(maxTrack, topFrame)
+	return winW, winH, minTrack, maxTrack
 }
 
 // applySizeLimits answers WM_GETMINMAXINFO with the configured track

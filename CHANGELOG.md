@@ -35,6 +35,13 @@ and this project adheres to
 
 ### Fixed
 
+- **Win32 windows open at the right logical size on mixed-DPI multi-monitor
+  setups.** `openWin32Window` now re-fits the outer window size and min/max
+  track limits to `dpiForWindow(hwnd)` when `CW_USEDEFAULT` places a new window
+  on a monitor whose DPI differs from `dpiForSystem`, `attachWin32` syncs
+  initial maximized state, and `sendStartResize` reconciles `Window.WindowSize`
+  whenever the initial logical client area differs from the requested config
+  size.
 - **PDF export keeps a gradient's transparency (#1724).** A gradient fill was
   drawn opaque whatever the alpha of its stops. It now takes the mean alpha of
   its first and last stops.

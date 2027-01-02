@@ -191,36 +191,52 @@ func (b *Backend) routeMessage(msg, wparam, lparam uintptr) (uintptr, bool) {
 // only through an EventResized, which runs OnEvent, and that must not run
 // before OnInit, or in RunApp before the window is registered and has its
 // wake hook. So OnInit still reads the creation size, as it did before the
-// reconcile, and the event is held back: the result says whether one is
-// owed, and sendStartResize delivers it once the loop has set the window
-// up.
-func (b *Backend) attachWin32(w *gui.Window) (resized bool) {
+// reconcile, and sendStartResize reconciles gui.Window's logical size once
+// the loop has set the window up.
+func (b *Backend) attachWin32(w *gui.Window) {
 	b.plat.w = w
 	hwnd := b.plat.hwnd
+	b.syncWindowState()
 	cw, ch := clientSize(hwnd)
 	if isIconic(hwnd) ||
 		cw == b.physW && ch == b.physH && windowScale(hwnd) == b.dpiScale {
-		return false
+		return
 	}
 	if !b.plat.softMode {
 		b.plat.makeCurrent()
 	}
 	b.resizeWin32()
-	return true
 }
 
-// sendStartResize delivers the EventResized attachWin32 held back, after
-// OnInit and, in RunApp, the window's registration, and before the first
-// frame. It reports the size current now, so a WM_SIZE handled during
-// OnInit is not undone by an older size; when that WM_SIZE already told
-// the window this size, or the reconcile changed only the scale, the
-// logical size is right and no second event is sent.
-func (b *Backend) sendStartResize(resized bool) {
-	if !resized {
+// sendStartResize reconciles gui.Window's logical size with the backend's
+// actual client size after OnInit (and RunApp registration) and before
+// the first frame. It covers both pre-Run resizes handled by attachWin32
+// and initial discrepancies produced during CreateWindowExW /
+// registerAndFit (mixed-DPI monitor placement, hidden-titlebar frame
+// adjustment, shell-maximized launch, or OS clamping). When the window is
+// minimized, has zero client area, or already matches the forward
+// clientExtent projection (avoiding double-truncation 1px shrinkage at
+// fractional DPIs), no event is sent.
+func (b *Backend) sendStartResize() {
+	if b.plat.w == nil || (b.plat.hwnd != 0 && isIconic(b.plat.hwnd)) ||
+		b.physW <= 0 || b.physH <= 0 {
+		return
+	}
+	scale := b.dpiScale
+	if scale <= 0 {
+		scale = 1
+	}
+	gw, gh := b.plat.w.WindowSize()
+	if gw > 0 && gh > 0 &&
+		b.physW == clientExtent(gw, scale) &&
+		b.physH == clientExtent(gh, scale) {
 		return
 	}
 	lw, lh := b.logicalXY(b.physW, b.physH)
-	if gw, gh := b.plat.w.WindowSize(); gw == int(lw) && gh == int(lh) {
+	if int(lw) <= 0 || int(lh) <= 0 {
+		return
+	}
+	if gw == int(lw) && gh == int(lh) {
 		return
 	}
 	b.emit(gui.Event{

@@ -458,17 +458,8 @@ func openWin32Window(w *gui.Window, soft bool, rep *windowReports) (*Backend, er
 	style := windowStyleFor(cfg)
 
 	// Size the window so its client area matches the requested size.
-	dpi := dpiForSystem()
-	// GOGUI_DEVICE_SCALE sizes the client area for the override, so the
-	// window keeps its logical size (#971).
-	scale := devscale.Apply(float32(dpi) / 96.0)
-	rc := rectW{0, 0, clientExtent(width, scale), clientExtent(height, scale)}
-	pAdjustRectDpi.Call(uintptr(unsafe.Pointer(&rc)), style, 0, 0, uintptr(dpi))
-	winW, winH, topFrame := outerSize(cfg, rc)
-	// Resize bounds share the initial size's style, DPI and scale.
-	limits := gui.WindowSizeLimits(cfg)
-	minTrack, maxTrack := trackSizeFor(limits, style, dpi, scale)
-	minTrack, maxTrack = dropTopFrame(minTrack, topFrame), dropTopFrame(maxTrack, topFrame)
+	dpi := dpiForSystemFunc()
+	winW, winH, minTrack, maxTrack := initialWindowMetrics(cfg, width, height, style, dpi)
 
 	exStyle := softExStyle(soft, cfg)
 	hwnd, _, err := pCreateWindowExW.Call(
@@ -482,6 +473,27 @@ func openWin32Window(w *gui.Window, soft bool, rep *windowReports) (*Backend, er
 	)
 	if hwnd == 0 {
 		return nil, fmt.Errorf("gl: CreateWindowExW: %w", err)
+	}
+
+	// On mixed-DPI multi-monitor setups CW_USEDEFAULT may place the new
+	// window on a monitor whose DPI differs from dpiForSystem. Re-fit the
+	// outer size and min/max track limits to the monitor it landed on
+	// before registerAndFit runs.
+	if actualDPI := dpiForWindowFunc(hwnd); actualDPI != 0 && actualDPI != dpi {
+		winW, winH, minTrack, maxTrack = initialWindowMetrics(cfg, width, height, style, actualDPI)
+		pSetWindowPos.Call(hwnd, 0, 0, 0, uintptr(winW), uintptr(winH),
+			swpNoMove|swpNoZOrder|swpNoActivate)
+		// If growing pushed the window across a monitor edge, re-sync
+		// track limits (and shrink if smaller, avoiding oscillation) to
+		// the monitor it settled on.
+		if finalDPI := dpiForWindowFunc(hwnd); finalDPI != 0 && finalDPI != actualDPI {
+			finalW, finalH, fMin, fMax := initialWindowMetrics(cfg, width, height, style, finalDPI)
+			minTrack, maxTrack = fMin, fMax
+			if finalW <= winW && finalH <= winH {
+				pSetWindowPos.Call(hwnd, 0, 0, 0, uintptr(finalW), uintptr(finalH),
+					swpNoMove|swpNoZOrder|swpNoActivate)
+			}
+		}
 	}
 
 	b := &Backend{}
@@ -595,12 +607,12 @@ func (n *nativePlatform) HideWindow() {
 // Run starts the event loop. Blocks until the window is closed.
 func (b *Backend) Run(w *gui.Window) {
 	defer w.WindowCleanup()
-	resized := b.attachWin32(w)
+	b.attachWin32(w)
 	if w.Config.OnInit != nil {
 		w.Config.OnInit(w)
 	}
 	w.SetWakeMainFn(b.plat.wake)
-	b.sendStartResize(resized)
+	b.sendStartResize()
 
 	var msg msgW
 	for {
@@ -683,7 +695,7 @@ func RunAppE(app *gui.App, initialWindows ...*gui.Window) error {
 		if err != nil {
 			return err
 		}
-		resized := b.attachWin32(w)
+		b.attachWin32(w)
 		register(b, w)
 		w.SetWakeMainFn(b.plat.wake)
 		// App-level wake: OpenWindow from another goroutine must unblock
@@ -692,7 +704,7 @@ func RunAppE(app *gui.App, initialWindows ...*gui.Window) error {
 		if w.Config.OnInit != nil {
 			w.Config.OnInit(w)
 		}
-		b.sendStartResize(resized)
+		b.sendStartResize()
 		return nil
 	}
 
