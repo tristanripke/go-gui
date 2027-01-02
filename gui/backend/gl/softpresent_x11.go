@@ -363,9 +363,10 @@ func (b *Backend) resizeX11() {
 	if b.plat.softMode {
 		b.physW, b.physH = b.plat.drawableSize()
 		b.applyScaleX11(b.plat.dpiScale())
-		return
+	} else {
+		b.handleResize()
 	}
-	b.handleResize()
+	b.syncBackingScale(b.plat.w)
 }
 
 // applyScaleX11 adopts a new device scale. applyDPIScale validates it and is

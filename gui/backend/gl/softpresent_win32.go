@@ -748,14 +748,15 @@ func (b *Backend) resizeWin32() {
 	}
 }
 
-// paintWin32 answers WM_PAINT. A GL window only validates: its next swap
-// repaints. A soft window copies its last frame back, unless it is layered.
+// paintWin32 answers WM_PAINT. A soft window copies its last frame back
+// (unless layered); a GL window validates and repaints live so modal
+// SC_MOVE/SC_SIZE loops keep exposed regions painted.
 func (b *Backend) paintWin32() {
 	if sp := b.plat.soft; sp != nil {
 		sp.paint()
 		return
 	}
-	pValidateRect.Call(b.plat.hwnd, 0)
+	b.paintWin32GL()
 }
 
 // displayChangedWin32 tells the soft pacer that display modes changed, so

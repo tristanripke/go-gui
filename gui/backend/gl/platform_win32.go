@@ -229,6 +229,16 @@ type platformState struct {
 	// titlebarDark is the caption variant last set by TitlebarDark.
 	// Windows starts every window light, so the zero value is right.
 	titlebarDark bool
+	// painting guards paintWin32GL against re-entrant WM_PAINT cycles.
+	// inSizeMove tracks Win32's modal SC_MOVE / SC_SIZE loop
+	// (WM_ENTERSIZEMOVE..WM_EXITSIZEMOVE), where the Go event loop is
+	// blocked and WM_PAINT must pump GL frames synchronously.
+	// inDPIChanged suppresses the redundant nested GL swap inside
+	// SetWindowPos so handleDPIChangedWin32 swaps once after SetWindowPos
+	// returns.
+	painting     bool
+	inSizeMove   bool
+	inDPIChanged bool
 	// fullscreen is true from the moment SetWindowFullscreen(true) runs
 	// until it is undone. savedStyle and savedPlacement hold what
 	// leaving restores.
@@ -309,6 +319,9 @@ func waitMessage(ms uintptr) {
 // needless wglMakeCurrent could be lost, and the pixels kept the color of the
 // clear before (#1675).
 func (p *platformState) makeCurrent() {
+	if p.hdc == 0 || p.hglrc == 0 {
+		return
+	}
 	if !wglIsCurrent(p.hdc, p.hglrc) {
 		makeCurrentFunc(p.hdc, p.hglrc)
 	}

@@ -35,6 +35,12 @@ and this project adheres to
 
 ### Fixed
 
+- **Win32 cross-monitor DPI drags no longer leave a black bottom-right region.**
+  Resize handlers now sync `Window.BackingScale` before layout runs,
+  `handleResize` makes the GL context current and `drawFrame` sets `glViewport`
+  after `beginMainPass`, `WM_DPICHANGED` presents once after `SetWindowPos`
+  returns on GL windows, and `WM_PAINT` pumps live GL frames via `PumpFrame`
+  only inside modal `WM_ENTERSIZEMOVE`..`WM_EXITSIZEMOVE` loops.
 - **PDF export keeps a gradient's transparency (#1724).** A gradient fill was
   drawn opaque whatever the alpha of its stops. It now takes the mean alpha of
   its first and last stops.

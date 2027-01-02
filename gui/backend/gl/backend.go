@@ -325,6 +325,7 @@ func (b *Backend) drawFrame(w *gui.Window) {
 	gogl.Disable(gogl.SCISSOR_TEST)
 	b.scissorOn = false
 	b.beginMainPass()
+	gogl.Viewport(0, 0, b.physW, b.physH)
 	gogl.Clear(gogl.COLOR_BUFFER_BIT | gogl.STENCIL_BUFFER_BIT)
 
 	w.Lock()
@@ -404,11 +405,35 @@ func (b *Backend) finishFrameAlpha() {
 	gogl.ColorMask(true, true, true, true)
 }
 
+// syncBackingScale adopts b.dpiScale onto w before layout runs so a DPI
+// change during modal resize/move immediately rebuilds layout and
+// scale-dependent canvases at the new density instead of waiting for the
+// frame after drawFrame (#1436). Uses TryLock so a nested WndProc re-entry
+// while w.mu is held up the call stack bails out without deadlocking or
+// panicking; the next drawFrame adopts b.dpiScale once the lock releases.
+func (b *Backend) syncBackingScale(w *gui.Window) {
+	if w == nil || b.dpiScale <= 0 {
+		return
+	}
+	if !w.TryLock() {
+		return
+	}
+	changed := w.BackingScale != b.dpiScale
+	if changed {
+		w.BackingScale = b.dpiScale
+	}
+	w.Unlock()
+	if changed {
+		w.InvalidateLayout()
+	}
+}
+
 // handleResize refreshes the drawable size and DPI scale from the
 // platform window and updates the viewport and projection.
 func (b *Backend) handleResize() {
 	b.physW, b.physH = b.plat.drawableSize()
 	b.applyDPIScale(b.plat.dpiScale())
+	b.plat.makeCurrent()
 	gogl.Viewport(0, 0, b.physW, b.physH)
 	b.updateProjection()
 }

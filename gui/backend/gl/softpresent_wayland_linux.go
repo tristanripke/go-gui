@@ -394,11 +394,9 @@ func (b *Backend) resizeWayland() {
 		if err := sp.r.SetScale(b.dpiScale); err != nil {
 			log.Printf("gl: soft: rescale: %v", err)
 		}
-		return
+	} else {
+		ww.eglWin.Resize(b.plat.physW, b.plat.physH)
+		b.handleResize()
 	}
-	ww.eglWin.Resize(b.plat.physW, b.plat.physH)
-	// Several windows share the thread, so the GL calls in handleResize
-	// need this window's context current.
-	b.plat.makeCurrent()
-	b.handleResize()
+	b.syncBackingScale(b.plat.w)
 }

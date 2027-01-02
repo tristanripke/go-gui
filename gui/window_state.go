@@ -463,6 +463,14 @@ func (w *Window) Lock() {
 	w.lockForAPI("Lock")
 }
 
+// TryLock tries to lock the window's mutex without blocking. It reports
+// whether the lock was acquired, allowing nested platform callbacks (such
+// as Win32 WndProc handlers) to skip updates safely when the frame lock
+// is already held up the call stack.
+func (w *Window) TryLock() bool {
+	return w.mu.TryLock()
+}
+
 // Unlock unlocks the window's mutex.
 func (w *Window) Unlock() {
 	w.mu.Unlock()

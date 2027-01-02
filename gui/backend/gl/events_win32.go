@@ -7,7 +7,6 @@ import (
 	"unsafe"
 
 	"github.com/go-gui-org/go-gui/gui"
-	"github.com/go-gui-org/go-gui/gui/backend/internal/devscale"
 	"github.com/go-gui-org/go-gui/gui/backend/internal/winkey"
 )
 
@@ -36,6 +35,8 @@ const (
 	wmMButtonUp     = 0x0208
 	wmMouseWheel    = 0x020A
 	wmMouseHWheel   = 0x020E
+	wmEnterSizeMove = 0x0231
+	wmExitSizeMove  = 0x0232
 	wmDPIChanged    = 0x02E0
 
 	// SetWindowPos flags used when adopting the rect Windows suggests
@@ -182,9 +183,7 @@ func (b *Backend) routeMessage(msg, wparam, lparam uintptr) (uintptr, bool) {
 // OnInit and the first frame, as that WM_SIZE would have done; without it
 // a layered window, whose present needs the frame to be the window's
 // size, would show nothing until the next resize. A minimized window is
-// left alone: the WM_SIZE of its restore refreshes. GL makes its context
-// current first, because handleResize sets the viewport of whichever
-// context is current.
+// left alone: the WM_SIZE of its restore refreshes.
 //
 // Only the backend's state is corrected here. gui has no way to set the
 // window's logical size without dispatching to the application: it changes
@@ -200,12 +199,11 @@ func (b *Backend) attachWin32(w *gui.Window) (resized bool) {
 	cw, ch := clientSize(hwnd)
 	if isIconic(hwnd) ||
 		cw == b.physW && ch == b.physH && windowScale(hwnd) == b.dpiScale {
+		b.syncBackingScale(w)
 		return false
 	}
-	if !b.plat.softMode {
-		b.plat.makeCurrent()
-	}
 	b.resizeWin32()
+	b.syncBackingScale(w)
 	return true
 }
 
@@ -341,58 +339,17 @@ func (b *Backend) handleMessage(msg, wparam, lparam uintptr) (uintptr, bool) {
 		return b.imeMessage(msg, wparam, lparam)
 
 	case wmSize:
-		// Minimized: stop asking for animation frames until restore
-		// (issue #943). True occlusion by other windows has no cheap
-		// Win32 signal, so only minimize counts.
-		if wparam == sizeMinimized {
-			gui.DispatchWindowOccluded(w, true)
-			return 0, true
-		}
-		// Restored or maximized. Before the FrameFn below, so that frame
-		// is the full refresh the show asks for.
-		gui.DispatchWindowOccluded(w, false)
-		b.syncWindowState()
-		// Refresh physical size + DPI, then derive the logical size
-		// from the authoritative client rect rather than lParam's
-		// 16-bit words (which sign-extend past 32767).
-		b.resizeWin32()
-		lw, lh := b.logicalXY(b.physW, b.physH)
-		b.emit(gui.Event{
-			Type:         gui.EventResized,
-			WindowWidth:  int(lw),
-			WindowHeight: int(lh),
-		})
-		// Repaint live during modal drag-resize.
-		w.FrameFn()
-		b.presentWin32(w)
-		return 0, true
+		return b.handleSizeWin32(w, wparam)
+
+	case wmEnterSizeMove:
+		b.plat.inSizeMove = true
+		return 0, false
+	case wmExitSizeMove:
+		b.plat.inSizeMove = false
+		return 0, false
 
 	case wmDPIChanged:
-		// The process is per-monitor-v2 aware, so DefWindowProc does
-		// not resize a top-level window when it crosses to a monitor
-		// with another scale factor: the app must adopt the rect
-		// Windows suggests, already scaled for the new monitor. That
-		// SetWindowPos is what produces the WM_SIZE below, which
-		// refreshes the client size and the DPI scale. Skipping this
-		// message leaves text and geometry pinned to the DPI the
-		// window was created at (issue #490).
-		//
-		// The scale in Screens can change with it. The check is queued, so it
-		// reads the scale after the resize below.
-		gui.DispatchScreensChanged(b.plat.w)
-		//
-		// GOGUI_DEVICE_SCALE pins the scale, so the window keeps its size.
-		// The suggested rect is scaled by the real DPI ratio and would
-		// change the logical size (#971).
-		if _, pinned := devscale.Override(); pinned {
-			return 0, true
-		}
-		if x, y, cx, cy, ok := dpiChangedBounds(lparam); ok {
-			pSetWindowPos.Call(b.plat.hwnd, 0,
-				uintptr(x), uintptr(y), uintptr(cx), uintptr(cy),
-				swpNoZOrder|swpNoActivate)
-		}
-		return 0, true
+		return b.handleDPIChangedWin32(lparam)
 
 	case wmPaint:
 		b.paintWin32()

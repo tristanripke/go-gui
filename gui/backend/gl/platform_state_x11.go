@@ -210,6 +210,9 @@ type platformState struct {
 }
 
 func (p *platformState) makeCurrent() {
+	if p.eglDpy == 0 || p.eglContext == 0 {
+		return
+	}
 	eglMakeCurrent(p.eglDpy, p.eglSurface, p.eglSurface, p.eglContext)
 }
 
