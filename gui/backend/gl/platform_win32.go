@@ -249,6 +249,7 @@ type platformState struct {
 	cursorInClient bool
 	w              *gui.Window
 	evt            gui.Event // reused per message to avoid per-event allocation
+	emitDepth      int       // >0 while inside EventFn; nested emits dispatch a separate copy
 	highSurr       uint16    // pending UTF-16 high surrogate for WM_CHAR
 	held           winkey.HeldKeys
 	peekMsg        msgW // altGrCtrl's peek target, reused: Proc.Call escapes it

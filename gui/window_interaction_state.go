@@ -194,6 +194,7 @@ func (w *Window) endReleaseDispatch() {
 func (w *Window) clearHeldMouseButtons() {
 	w.viewState.mouseButtonsHeld = 0
 	w.viewState.droppedPresses = 0
+	w.viewState.pressDispatching = 0
 	w.viewState.pressTargetID = ""
 	w.viewState.releasedPressTargetID = ""
 }

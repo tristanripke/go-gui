@@ -75,10 +75,23 @@ const (
 func loWordS(v uintptr) int32 { return int32(int16(v & 0xFFFF)) }
 func hiWordS(v uintptr) int32 { return int32(int16((v >> 16) & 0xFFFF)) }
 
-// emit dispatches an event, reusing a single gui.Event stored on the
-// platform state to avoid a heap allocation per message. EventFn does
-// not retain the pointer beyond the call.
+// emit dispatches an event, reusing b.plat.evt on the normal top-level
+// path to avoid per-message allocations. If Win32 re-enters wndProc while
+// an outer EventFn is still on the stack (modal loops, dialogs, capture
+// callbacks), nested emits dispatch a separate copy so the outer event's
+// IsHandled, Type, and coordinates can never be overwritten. Copying into
+// a branch-local variable keeps the parameter e from escaping on the hot
+// top-level path.
 func (b *Backend) emit(e gui.Event) {
+	if b.plat.emitDepth > 0 {
+		b.plat.emitDepth++
+		defer func() { b.plat.emitDepth-- }()
+		nested := e
+		b.plat.w.EventFn(&nested)
+		return
+	}
+	b.plat.emitDepth++
+	defer func() { b.plat.emitDepth-- }()
 	b.plat.evt = e
 	b.plat.w.EventFn(&b.plat.evt)
 }
@@ -422,6 +435,7 @@ func (b *Backend) handleMessage(msg, wparam, lparam uintptr) (uintptr, bool) {
 		b.emit(gui.Event{Type: gui.EventFocused})
 		return 0, true
 	case wmKillFocus:
+		b.clearWin32Capture(w)
 		// Key-ups for a held Shift or Win key go to the window that has
 		// focus next.
 		b.emitKeyUps(b.plat.held.ReleaseAll())
@@ -487,6 +501,25 @@ func (b *Backend) handleMessage(msg, wparam, lparam uintptr) (uintptr, bool) {
 		return 0, true
 	}
 	return 0, false
+}
+
+// clearWin32Capture drops lingering Win32 mouse capture and held button
+// state and notifies gui via MouseCancel. Clearing capturing before
+// ReleaseCapture ensures any synchronous WM_CAPTURECHANGED treats the
+// release as deliberate.
+func (b *Backend) clearWin32Capture(w *gui.Window) {
+	if !b.plat.capturing && b.plat.buttonsDown == 0 {
+		return
+	}
+	wasCapturing := b.plat.capturing
+	b.plat.capturing = false
+	b.plat.buttonsDown = 0
+	if wasCapturing {
+		pReleaseCapture.Call()
+	}
+	if w != nil {
+		w.MouseCancel()
+	}
 }
 
 func (b *Backend) mouseButton(t gui.EventType, btn gui.MouseButton,

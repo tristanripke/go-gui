@@ -371,11 +371,12 @@ func mouseDownHandlerDepth(
 	if pointerMissesSubtree(layout.Shape, e.MouseX, e.MouseY) {
 		return
 	}
+	pass := w.viewPass
 	// Drag-to-scroll claims the press before children dispatch so
 	// a pan can suppress the press-point click (issue #783). A tap
 	// replays the press on release; nested pans and scrollbars pass
 	// through to their own handlers inside the claim.
-	if dragPanIntercept(layout, e, w) {
+	if dragPanIntercept(layout, e, w) || w.viewPass != pass {
 		return
 	}
 	// Traverse children in reverse (topmost/last child first).
@@ -392,7 +393,7 @@ func mouseDownHandlerDepth(
 			continue
 		}
 		mouseDownHandlerDepth(&layout.Children[i], true, e, w, depth+1)
-		if e.IsHandled {
+		if e.IsHandled || w.viewPass != pass {
 			handled = true
 			break
 		}
@@ -415,6 +416,9 @@ func mouseDownHandlerDepth(
 		// evMouseDown names the event for the unconsumed-event debug
 		// check; the callback itself consumes explicitly.
 		executeMouseCallback(layout, e, w, pressOnMouseDown(layout.Shape), evMouseDown)
+		if w.viewPass != pass {
+			return
+		}
 		// evClick additionally plays the shape's click cue before
 		// the callback, independently of whether it consumes.
 		executeMouseCallback(layout, e, w, pressOnClick(layout.Shape, e.MouseButton), evClick)
@@ -479,13 +483,14 @@ func mouseMoveHandlerDepth(layout *Layout, e *Event, w *Window, depth int) {
 	if pointerMissesSubtree(layout.Shape, e.MouseX, e.MouseY) {
 		return
 	}
+	pass := w.viewPass
 	ox, oy := rotateMouseInverse(layout.Shape, e)
 	for i := range slices.Backward(layout.Children) {
 		if !isChildEnabled(&layout.Children[i]) {
 			continue
 		}
 		mouseMoveHandlerDepth(&layout.Children[i], e, w, depth+1)
-		if e.IsHandled {
+		if e.IsHandled || w.viewPass != pass {
 			e.MouseX, e.MouseY = ox, oy
 			return
 		}
@@ -536,13 +541,14 @@ func mouseUpHandlerDepth(layout *Layout, e *Event, w *Window, depth int) {
 	if pointerMissesSubtree(layout.Shape, e.MouseX, e.MouseY) {
 		return
 	}
+	pass := w.viewPass
 	ox, oy := rotateMouseInverse(layout.Shape, e)
 	for i := range slices.Backward(layout.Children) {
 		if !isChildEnabled(&layout.Children[i]) {
 			continue
 		}
 		mouseUpHandlerDepth(&layout.Children[i], e, w, depth+1)
-		if e.IsHandled {
+		if e.IsHandled || w.viewPass != pass {
 			e.MouseX, e.MouseY = ox, oy
 			return
 		}

@@ -26,6 +26,8 @@ var (
 	pGetWindowRect      = user32.NewProc("GetWindowRect")
 	pGetWindowPlacement = user32.NewProc("GetWindowPlacement")
 	pSetWindowPlacement = user32.NewProc("SetWindowPlacement")
+	pGetAsyncKeyState   = user32.NewProc("GetAsyncKeyState")
+	pGetSystemMetrics   = user32.NewProc("GetSystemMetrics")
 )
 
 const (
@@ -41,6 +43,10 @@ const (
 	swMaximize = 3
 
 	placeFlags = swpNoZOrder | swpNoActivate
+
+	vkLButton    = 0x01
+	vkRButton    = 0x02
+	smSwapButton = 23
 )
 
 // Window-state ops, the wParam of wmWindowOp. The state changes come
@@ -52,7 +58,30 @@ const (
 	windowOpFullscreen
 	windowOpResize
 	windowOpMove
+	windowOpStartDrag
+	windowOpStartResize
 )
+
+// Test seams for startWindowSysCommand so unit tests can verify posted
+// execution, fast-release suppression, and capture handoff without
+// entering a live modal SC_MOVE / SC_SIZE loop.
+var (
+	primaryMouseDownFunc = primaryMouseDown
+	sendSysCommandFunc   = func(hwnd, cmd uintptr) {
+		pSendMessageW.Call(hwnd, wmSysCommand, cmd, 0)
+	}
+)
+
+// primaryMouseDown reports whether the logical primary mouse button is
+// currently held down (respecting swapped left/right mouse buttons).
+func primaryMouseDown() bool {
+	vk := uintptr(vkLButton)
+	if r, _, _ := pGetSystemMetrics.Call(smSwapButton); r != 0 {
+		vk = vkRButton
+	}
+	st, _, _ := pGetAsyncKeyState.Call(vk)
+	return st&0x8000 != 0
+}
 
 // windowPlacement mirrors WINDOWPLACEMENT.
 type windowPlacement struct {
@@ -152,7 +181,35 @@ func (b *Backend) windowOp(op, arg uintptr) {
 		b.resizeClient(loWordS(arg), hiWordS(arg))
 	case windowOpMove:
 		b.moveClient(loWordS(arg), hiWordS(arg))
+	case windowOpStartDrag:
+		b.startWindowSysCommand(scMove | htCaption)
+	case windowOpStartResize:
+		b.startWindowSysCommand(scSize | arg)
 	}
+}
+
+// startWindowSysCommand enters the system SC_MOVE or SC_SIZE modal loop
+// from the top-level message pump (never inline inside EventFn). It
+// checks that the window is visible and the primary button is still held
+// (so a fast click-release before the posted op drains never drops
+// Windows into sticky keyboard-move mode), explicitly clears mouse
+// capture and any gui mouse lock, and then sends WM_SYSCOMMAND.
+func (b *Backend) startWindowSysCommand(cmd uintptr) {
+	w := b.plat.w
+	if b.plat.hwnd == 0 || w == nil || !w.IsVisible() || !primaryMouseDownFunc() {
+		return
+	}
+	wasCapturing := b.plat.capturing
+	b.plat.capturing = false
+	b.plat.buttonsDown = 0
+	if wasCapturing {
+		pReleaseCapture.Call()
+	}
+	w.MouseCancel()
+	if b.plat.hwnd == 0 || !w.IsVisible() {
+		return
+	}
+	sendSysCommandFunc(b.plat.hwnd, cmd)
 }
 
 // setFullscreen swaps the frame for a borderless window over the whole

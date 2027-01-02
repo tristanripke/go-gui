@@ -35,6 +35,13 @@ and this project adheres to
 
 ### Fixed
 
+- **Win32 window drags and resizes no longer corrupt in-flight events or walk
+  recycled layouts.** `StartWindowDrag` and `StartWindowResize` now post via
+  `wmWindowOp` (with explicit capture release and primary-button verification)
+  instead of running `WM_SYSCOMMAND` inline inside `EventFn`, nested Win32
+  `emit` calls no longer overwrite `b.plat.evt`, `MouseCancel` clears
+  `pressDispatching`, and mouse event walks stop if a callback advances
+  `viewPass`.
 - **PDF export keeps a gradient's transparency (#1724).** A gradient fill was
   drawn opaque whatever the alpha of its stops. It now takes the mean alpha of
   its first and last stops.

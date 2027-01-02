@@ -366,28 +366,22 @@ func ptrFromLParam(l uintptr) unsafe.Pointer {
 }
 
 // StartWindowDrag hands the pointer to the system move loop, which
-// keeps Aero snap working. ReleaseCapture first: the mouse-down that
-// got us here left the window holding capture, and SC_MOVE needs it.
+// keeps Aero snap working. Posted via wmWindowOp so SC_MOVE never runs
+// inline inside an EventFn handler (where nested WM_SIZE / FrameFn would
+// rebuild the layout tree while mouseDownHandler is still walking it).
 func (n *nativePlatform) StartWindowDrag() {
-	if n.b == nil || n.b.plat.hwnd == 0 {
-		return
-	}
-	pReleaseCapture.Call()
-	pSendMessageW.Call(n.b.plat.hwnd, wmSysCommand, scMove|htCaption, 0)
+	n.postWindowOp(windowOpStartDrag, 0)
 }
 
 // StartWindowResize hands the pointer to the system resize loop for one
-// edge or corner.
+// edge or corner. Posted via wmWindowOp for the same reason as
+// StartWindowDrag.
 func (n *nativePlatform) StartWindowResize(edge gui.WindowEdge) {
-	if n.b == nil || n.b.plat.hwnd == 0 {
-		return
-	}
 	dir := wmszFor(edge)
 	if dir == 0 {
 		return
 	}
-	pReleaseCapture.Call()
-	pSendMessageW.Call(n.b.plat.hwnd, wmSysCommand, scSize|dir, 0)
+	n.postWindowOp(windowOpStartResize, dir)
 }
 
 // TitlebarDark switches the caption DWM draws for this window between
